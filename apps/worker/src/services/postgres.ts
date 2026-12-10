@@ -133,7 +133,7 @@ export interface FeedPage {
  */
 export async function queryFeed(
   env: Env,
-  input: { tab: FeedTab; query: string; region: FeedRegion; limit: number; cursor: FeedCursor | null }
+  input: { tab: FeedTab; query: string; region: FeedRegion; limit: number; cursor: FeedCursor | null; legacyOffset?: number }
 ): Promise<FeedPage> {
   return withDb(env, async (client) => {
     const pattern = input.query ? `%${escapeLikePattern(input.query)}%` : "";
@@ -162,9 +162,9 @@ export async function queryFeed(
         )
         and ($3::timestamptz is null or (ci.event_time, ci.item_id) < ($3::timestamptz, $4::uuid))
       order by ci.event_time desc, ci.item_id desc
-      limit $5
+      limit $5 offset $6
       `,
-      [pattern, input.region, input.cursor?.eventTime ?? null, input.cursor?.itemId ?? null, input.limit + 1]
+      [pattern, input.region, input.cursor?.eventTime ?? null, input.cursor?.itemId ?? null, input.limit + 1, input.legacyOffset ?? 0]
     );
 
     const rows = result.rows as AnyRow[];
@@ -182,26 +182,35 @@ export async function queryFeed(
   });
 }
 
-/** Lightweight poll used by the SSE stream: ids and times of items newer than `sinceIso`. */
+/**
+ * Lightweight poll used by the SSE stream: items INSERTED after `sinceIso`.
+ * Polls on created_at, not event_time: event_time is the source time (GDELT
+ * interval, SEC acceptance), so a newly inserted item can be older than items
+ * already streamed and an event_time cursor would skip it.
+ */
 export async function queryFeedSince(
   env: Env,
   input: { tab: Exclude<FeedTab, "newsindex">; sinceIso: string; limit: number }
-): Promise<Array<{ item_id: string; event_time: string }>> {
+): Promise<Array<{ item_id: string; event_time: string; inserted_at: string }>> {
   return withDb(env, async (client) => {
     const result = await client.query(
       `
-      select ci.item_id, ci.event_time
+      select ci.item_id, ci.event_time, ci.created_at
       from content_items ci
       left join licenses l on l.license_id = ci.license_id
       where ${tabFilter(input.tab)}
         and coalesce(l.commercial_status, 'conditional') = 'allowed'
-        and ci.event_time > $1::timestamptz
-      order by ci.event_time asc, ci.item_id asc
+        and ci.created_at > $1::timestamptz
+      order by ci.created_at asc, ci.item_id asc
       limit $2
       `,
       [input.sinceIso, input.limit]
     );
-    return (result.rows as AnyRow[]).map((row) => ({ item_id: String(row.item_id), event_time: toIso(row.event_time) }));
+    return (result.rows as AnyRow[]).map((row) => ({
+      item_id: String(row.item_id),
+      event_time: toIso(row.event_time),
+      inserted_at: toIso(row.created_at)
+    }));
   });
 }
 

@@ -160,6 +160,58 @@ describe("API against real Postgres (all migrations + seed)", () => {
     });
   });
 
+  describe("deploy-window and stream regressions", () => {
+    it("keys rows written by the previous worker (meta-only dedupe key) so the new upsert does not duplicate them", async () => {
+      const db = testDb();
+      const { sourceId, licenseId } = await sourceAndLicense("SEC EDGAR");
+      // Exactly what the previous worker inserted: dedupe key only inside meta.
+      await db.query(
+        `insert into content_items (item_type, event_time, headline_generated, source_id, license_id, is_breaking, region, meta)
+         values ('sec_filing', '2026-12-01T10:00:00Z', 'old writer', $1, $2, true, 'US', '{"dedupe_key":"sec:0000000002-26-000002","run_id":"old"}')`,
+        [sourceId, licenseId]
+      );
+      const client = { query: (sql: string, params?: unknown[]) => db.query(sql, params).then((r) => ({ rows: r.rows as any[], rowCount: r.affectedRows || r.rows.length })) };
+      const result = await upsertContentItem(client as any, {
+        itemType: "sec_filing",
+        eventTime: "2026-12-01T10:00:00Z",
+        headline: "new writer",
+        sourceId,
+        licenseId,
+        isBreaking: true,
+        region: "US",
+        meta: {},
+        dedupeKey: "sec:0000000002-26-000002"
+      });
+      expect(result.inserted).toBe(false);
+      const rows = await db.query("select 1 from content_items where meta->>'dedupe_key' = 'sec:0000000002-26-000002'");
+      expect(rows.rows).toHaveLength(1);
+    });
+
+    it("streams items by insert time, including items whose source time is older than the cursor", async () => {
+      const { queryFeedSince } = await import("../../src/services/postgres");
+      const db = testDb();
+      const { sourceId, licenseId } = await sourceAndLicense("SEC EDGAR");
+      const cursor = new Date().toISOString();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await db.query(
+        `insert into content_items (item_type, event_time, headline_generated, source_id, license_id, is_breaking, region, meta, dedupe_key)
+         values ('sec_filing', '2026-01-01T00:00:00Z', 'accepted long ago, inserted now', $1, $2, true, 'US', '{}', 'stream:test')`,
+        [sourceId, licenseId]
+      );
+      const rows = await queryFeedSince(dbEnv(), { tab: "breaking", sinceIso: cursor, limit: 20 });
+      expect(rows.map((row) => row.event_time)).toContain("2026-01-01T00:00:00.000Z");
+    });
+
+    it("accepts the previous API's numeric cursor as an offset", async () => {
+      const env = dbEnv();
+      const first = await call(env, "/api/feed?tab=breaking");
+      const legacy = await call(env, "/api/feed?tab=breaking&cursor=1");
+      expect(legacy.status).toBe(200);
+      expect(legacy.body.data.items[0]?.item_id).toBe(first.body.data.items[1]?.item_id);
+      expect((await call(env, "/api/feed?tab=breaking&cursor=5000")).status).toBe(400);
+    });
+  });
+
   describe("indicators and series", () => {
     it("computes a date-matched YoY for level series, null YoY for % series, and ISO periods", async () => {
       const db = testDb();

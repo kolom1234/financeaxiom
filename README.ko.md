@@ -286,7 +286,7 @@ npx wrangler pages deploy apps/web/dist --project-name open-finance-pulse --bran
 npx wrangler deploy --config apps/worker/wrangler.toml
 ```
 
-이 버전을 처음 배포하기 전에:
+이 버전을 처음 배포하기 전에(순서: 마이그레이션 → Pages → Worker. 이전 웹 번들은 `yoy`가 `null`일 수 있는 새 지표 응답을 렌더링하지 못합니다):
 
 1. Worker 배포 **전에** 마이그레이션 `0005`~`0007` 적용(`npm run db:migrate`, 새 Worker가 이 마이그레이션이 추가하는 컬럼을 읽음). `0006`은 기존에 잘못 수집된 데이터를 바로잡고, `0007`은 이전 시드가 넣은 샘플 행(실제 지표처럼 노출되던 값)을 제거합니다. 삭제·변경되는 모든 행은 먼저 `ofp_archive` 스키마에 보관됩니다(`docs/REMEDIATION_2026-11-05.md` 참고).
 2. secret 설정: `PUSH_DATA_ENC_KEY`, `VAPID_PRIVATE_KEY`(선택: `SUPABASE_SERVICE_ROLE_KEY`, `BLS_API_KEY`, `BEA_API_KEY`)를 `npx wrangler secret put <NAME> --config apps/worker/wrangler.toml`로 등록하고, `VAPID_PUBLIC_KEY`/`VAPID_SUBJECT`는 vars로 설정.

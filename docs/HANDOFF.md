@@ -10,7 +10,7 @@ Last updated: 2026-11-05 — full review and remediation, see `docs/REMEDIATION_
 2. Set worker secrets: `PUSH_DATA_ENC_KEY`, `VAPID_PRIVATE_KEY` (+ optional `SUPABASE_SERVICE_ROLE_KEY`, `BLS_API_KEY`, `BEA_API_KEY`); vars `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT` (`npm run gen:vapid-keys`).
 3. Ensure dead-letter queues `ofp-ingest-dlq` and `ofp-push-dlq` exist.
 4. Review Auth rate limits in Supabase. Do not enable CAPTCHA until the web app renders a CAPTCHA widget (the gateway already forwards `captcha_token`).
-5. Deploy worker, then Pages; run `npm run test:release-gate` and the smoke checks in README §10.3.
+5. Deploy Pages first, then the worker (the new web bundle handles both API versions; the old bundle crashes on the new `yoy: null` indicator field). Then run `npm run test:release-gate` and the smoke checks in README §10.3.
 
 ## 1) Purpose
 

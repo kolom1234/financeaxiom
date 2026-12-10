@@ -22,11 +22,12 @@ const StreamQuerySchema = z.object({
   since: z
     .string()
     .max(40)
-    .refine((value) => !Number.isNaN(Date.parse(value)), "must be an ISO timestamp")
+    .refine((value) => !Number.isNaN(Date.parse(value)), "must be an ISO timestamp (items inserted after it are streamed)")
     .optional()
 });
 
-type StreamEvent = { item_id: string; event_time: string; tab: Tab };
+/** `inserted_at` drives the cursor; `event_time` is the item's source time. */
+type StreamEvent = { item_id: string; event_time: string; inserted_at: string; tab: Tab };
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -61,10 +62,11 @@ async function loadNewItems(env: Env, tab: Tab, sinceIso: string): Promise<Strea
   // Only reachable in local development (no database + explicit fallback flag).
   return MemoryStore.get()
     .listFeed(tab, "", "GLOBAL")
+    // Sample items have no insert time; their event_time stands in for it.
     .filter((item) => item.event_time > sinceIso)
     .sort((left, right) => left.event_time.localeCompare(right.event_time))
     .slice(0, STREAM_POLL_LIMIT)
-    .map((item) => ({ item_id: item.item_id, event_time: item.event_time, tab }));
+    .map((item) => ({ item_id: item.item_id, event_time: item.event_time, inserted_at: item.event_time, tab }));
 }
 
 export async function handleStream(request: Request, env: Env): Promise<Response> {
@@ -110,8 +112,8 @@ export async function handleStream(request: Request, env: Env): Promise<Response
               return;
             }
             lastSentAt = Date.now();
-            if (item.event_time > cursorIso) {
-              cursorIso = item.event_time;
+            if (item.inserted_at > cursorIso) {
+              cursorIso = item.inserted_at;
             }
           }
 

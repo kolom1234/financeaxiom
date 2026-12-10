@@ -51,6 +51,27 @@ create unique index if not exists uq_content_items_source_dedupe
   on public.content_items (source_id, dedupe_key)
   where dedupe_key is not null;
 
+-- Writers that only set meta.dedupe_key (the previous worker version, still
+-- running between this migration and the new deploy) get the column filled
+-- too, so the new ON CONFLICT upsert sees their rows instead of duplicating them.
+create or replace function public.content_items_fill_dedupe_key()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.dedupe_key is null and new.meta ? 'dedupe_key' then
+    new.dedupe_key := new.meta->>'dedupe_key';
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists trg_content_items_fill_dedupe_key on public.content_items;
+create trigger trg_content_items_fill_dedupe_key
+  before insert on public.content_items
+  for each row execute function public.content_items_fill_dedupe_key();
+
 -- -------------------------------------------------------------------
 -- 2) Read-path indexes.
 -- -------------------------------------------------------------------
@@ -64,6 +85,9 @@ create index if not exists idx_content_items_breaking_time
   where is_breaking = true;
 create index if not exists idx_content_items_time_id
   on public.content_items (event_time desc, item_id desc);
+
+-- SSE stream polls on insert time.
+create index if not exists idx_content_items_created on public.content_items (created_at);
 
 -- Series lookup by public code.
 create index if not exists idx_series_code on public.series (series_code);

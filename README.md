@@ -286,7 +286,7 @@ npx wrangler pages deploy apps/web/dist --project-name open-finance-pulse --bran
 npx wrangler deploy --config apps/worker/wrangler.toml
 ```
 
-Before the first deploy of this version:
+Before the first deploy of this version (order: migrations → Pages → worker; the previous web bundle cannot render the new indicator payload, where `yoy` may be `null`):
 
 1. Apply migrations `0005`–`0007` (`npm run db:migrate`) **before** deploying the worker (the new worker reads columns they add). `0006` corrects previously ingested data and `0007` removes sample rows that the old seed inserted (they were being served as live indicators); every removed or changed row is copied to the `ofp_archive` schema first. See `docs/REMEDIATION_2026-11-05.md`.
 2. Set secrets: `PUSH_DATA_ENC_KEY`, `VAPID_PRIVATE_KEY` (and optionally `SUPABASE_SERVICE_ROLE_KEY`, `BLS_API_KEY`, `BEA_API_KEY`) with `npx wrangler secret put <NAME> --config apps/worker/wrangler.toml`; set `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT` as vars.
