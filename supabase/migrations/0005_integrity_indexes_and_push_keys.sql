@@ -1,6 +1,22 @@
 -- 0005: data integrity, query indexes, push key IVs, RLS write lockdown.
 -- Every step is idempotent and non-destructive except where noted (exact
--- duplicate push subscriptions are collapsed to the most recent row).
+-- duplicate push subscriptions are collapsed to the most recent row; the
+-- removed rows are kept in ofp_archive).
+
+-- Archive schema for rows that data-correcting migrations delete or change.
+-- It is not in the API's exposed schemas and the API roles get no access.
+create schema if not exists ofp_archive;
+revoke all on schema ofp_archive from public;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    execute 'revoke all on schema ofp_archive from anon';
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    execute 'revoke all on schema ofp_archive from authenticated';
+  end if;
+end
+$$;
 
 -- -------------------------------------------------------------------
 -- 1) Content de-duplication: a real column + unique index replaces the
@@ -95,6 +111,23 @@ where endpoint_hash is null
   and filters ? 'endpoint_hash';
 
 -- Collapse exact duplicates (same user + same endpoint) to the newest row.
+create table if not exists ofp_archive.push_subscriptions_0005 (like public.push_subscriptions);
+
+insert into ofp_archive.push_subscriptions_0005
+select ps.*
+from public.push_subscriptions ps
+join (
+  select
+    subscription_id,
+    row_number() over (
+      partition by user_id, endpoint_hash
+      order by coalesce(last_seen_at, created_at) desc, created_at desc, subscription_id desc
+    ) as rn
+  from public.push_subscriptions
+  where endpoint_hash is not null
+) dup on dup.subscription_id = ps.subscription_id
+where dup.rn > 1;
+
 delete from public.push_subscriptions ps
 using (
   select

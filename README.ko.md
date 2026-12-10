@@ -182,7 +182,7 @@ graph TD
 | Attribution 표기 | UI에서 `license.attribution_text` 노출 |
 | 공개 API 남용 방지 | 공개 조회는 엣지 Cache API 우선, 캐시 미스에만 스코프별 레이트리밋(DO) |
 | SEC 공정접근 준수 | User-Agent 선언 + 요청 속도 제한 |
-| 인증 하드닝 | 본문 크기 제한, zod 검증, redirect 검증, 재시도/서킷브레이커(상태 전이 시에만 KV 기록), CAPTCHA 토큰 전달. anon 키로 Supabase Auth를 직접 호출할 수 있으므로 실질적 무차별 대입 방어는 Supabase 설정(레이트리밋 + CAPTCHA)에서 켜야 함 |
+| 인증 하드닝 | 본문 크기 제한, zod 검증, redirect 검증, 재시도/서킷브레이커(상태 전이 시에만 KV 기록), CAPTCHA 토큰 전달(서버 측만 구현, 웹 앱에는 아직 CAPTCHA 위젯이 없음). anon 키로 Supabase Auth를 직접 호출할 수 있으므로 실질적 무차별 대입 방어는 Supabase 자체 Auth 레이트리밋이 담당 |
 | 푸시 개인정보/발송 | endpoint/keys를 필드별 IV로 AES-GCM 암호화 저장, RFC 8291/8292 발송, 브라우저 푸시 서비스 호스트만 허용 |
 | 광고 동의 정책 | EEA+UK+CH 및 미국 개인정보법 시행 주를 서버에서 분류, 판정 불가/실패 시 가장 엄격한 정책 적용, TCF/GPP/USP 신호 확인 후 광고 스크립트 로드 |
 | 데이터 무결성 | 고유 dedupe 키, 기존 항목 재날짜 금지, 날짜 기준 YoY, ECB 공식 수정치 반영 및 이력 보관 |
@@ -288,10 +288,10 @@ npx wrangler deploy --config apps/worker/wrangler.toml
 
 이 버전을 처음 배포하기 전에:
 
-1. 마이그레이션 `0005`, `0006` 적용(`npm run db:migrate`). `0006`은 기존에 잘못 수집된 데이터를 바로잡습니다(`docs/REMEDIATION_2026-11-05.md` 참고).
+1. Worker 배포 **전에** 마이그레이션 `0005`~`0007` 적용(`npm run db:migrate`, 새 Worker가 이 마이그레이션이 추가하는 컬럼을 읽음). `0006`은 기존에 잘못 수집된 데이터를 바로잡고, `0007`은 이전 시드가 넣은 샘플 행(실제 지표처럼 노출되던 값)을 제거합니다. 삭제·변경되는 모든 행은 먼저 `ofp_archive` 스키마에 보관됩니다(`docs/REMEDIATION_2026-11-05.md` 참고).
 2. secret 설정: `PUSH_DATA_ENC_KEY`, `VAPID_PRIVATE_KEY`(선택: `SUPABASE_SERVICE_ROLE_KEY`, `BLS_API_KEY`, `BEA_API_KEY`)를 `npx wrangler secret put <NAME> --config apps/worker/wrangler.toml`로 등록하고, `VAPID_PUBLIC_KEY`/`VAPID_SUBJECT`는 vars로 설정.
 3. `wrangler.toml`이 참조하는 DLQ `ofp-ingest-dlq`/`ofp-push-dlq`가 자동 생성되지 않는 계정이면 `npx wrangler queues create <name>`으로 생성.
-4. Supabase에서 CAPTCHA를 켜고 Auth 레이트리밋을 점검(게이트웨이가 `captcha_token`을 전달). 가능하면 Hyperdrive가 `postgres` 대신 최소 권한 전용 DB 롤을 사용하도록 설정.
+4. Supabase에서 Auth 레이트리밋을 점검. CAPTCHA는 아직 **켜지 마세요**: 게이트웨이는 `captcha_token`을 전달하지만 웹 앱에 CAPTCHA 위젯이 없어 모든 로그인이 거부됩니다. 가능하면 Hyperdrive가 `postgres` 대신 최소 권한 전용 DB 롤을 사용하도록 설정.
 
 ### 10.3 배포 후 검증
 

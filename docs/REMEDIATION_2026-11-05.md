@@ -33,6 +33,14 @@ All of the above run on a clean checkout without a prior `npm run build`, and in
 | 12 | GDELT timeline requests had no `timespan` (default: 3 months, daily resolution per the DOC 2.0 API docs) while headlines said "10-minute"; requests were not paced (the API answers "Please limit requests to one every 5 seconds"); the parser read `timeline[-1].value` although the series data is nested. | GDELT docs + live response | `timespan=24h` (15-minute steps), last in-progress interval dropped, both JSON shapes parsed, 5.5 s pacing, items dated by interval end, `source_count` (capped at 5 by the sample size) removed | `ingest.db.test.ts` GDELT |
 | 13 | Password change through the gateway used `PATCH /auth/v1/user`; supabase-js uses `PUT`. | `@supabase/auth-js` source | `PUT`, Authorization header supported, reauthentication `nonce` passthrough | integration tests |
 
+## Addendum (2026-12-10): checks against live production
+
+Reading the public production API (old build) confirmed several findings and revealed one more:
+
+- Indicator `period` values are served as `"Tue Dec 08 2026 00:00:00 GMT+0000 (…)"` (finding 8); `/api/series/<unknown>` and `/api/f/<unknown>` return 503 (finding 3); all 19 GDELT items in the breaking feed have no article count (finding 12); "US CPI YoY" shows latest 4 with `yoy` 8.1 and "US GDP QoQ" `yoy` −25 (finding 7).
+- **New:** "EU HICP YoY" (2.3, January 2026) and "US GDP QoQ" (0.6, January 2026) are exactly the sample values from the former `seed.sql`. The shared database was seeded with sample data, and the real ECB values then differed from the sample raw values, which triggered the revision freeze (finding 9), so fabricated figures were served as live indicators for most of 2026. Migration `0007_remove_seeded_sample_data.sql` removes rows that still match the sample exactly (content items without a `run_id`, the fabricated filing, observations matching series/date/raw value); values that real ingestion has since overwritten are kept. `0006` now removes the `US_GDP_QOQ` derived series whatever its origin. All three data migrations copy every removed or changed row into the non-exposed `ofp_archive` schema first. Guarded by `test/db/sample-cleanup.db.test.ts`.
+- The earlier deployment note "enable Supabase CAPTCHA" was wrong: the web app has no CAPTCHA widget, so enabling it would reject every sign-in. Corrected in README and HANDOFF.
+
 ## P1 — security and compliance
 
 | Finding | Fix |
@@ -40,7 +48,7 @@ All of the above run on a clean checkout without a prior `npm run build`, and in
 | RLS `0004` granted authenticated users INSERT/UPDATE/DELETE on `push_subscriptions` and `alert_rules`, bypassing worker validation and encryption via PostgREST. | `0005` drops those policies; reads of own rows remain. Guarded by `api.db.test.ts` RLS test and `db-compliance.test.ts`. |
 | Auth circuit breaker wrote the same KV key 2+ times per request (KV allows 1 write/s per key); a failure was counted once per retry attempt. | writes only on state transitions; one failure per request. |
 | Passwords were trimmed; login enforced a new-password rule (min 8) that differed from Supabase config/UI (min 10 + complexity). | no trimming; login accepts any existing password; signup/change require 10. |
-| The gateway's rate limits can be bypassed with the public anon key, while all users share Cloudflare egress IPs towards Supabase's per-IP limits. | documented; CAPTCHA token passthrough added; enable CAPTCHA/rate limits in Supabase (README §10.2). |
+| The gateway's rate limits can be bypassed with the public anon key, while all users share Cloudflare egress IPs towards Supabase's per-IP limits. | documented; CAPTCHA token passthrough added on the server. Enabling Supabase CAPTCHA additionally needs a CAPTCHA widget in the web app (not implemented), otherwise all sign-ins fail; until then rely on Supabase's Auth rate limits (README §10.2). |
 | Geo/consent failed open: IS/LI/NO (EEA) missing; MN/MD/KY/RI missing; unknown country → `US`; Tor/unknown → `NON_EU`; web defaulted to `NON_EU` before/when geo failed. | lists completed; unknown → strictest policy; web region starts `PENDING` (no ads) and geo failure → `EU_UK_CH`; stored consent expires after ~13 months. Guarded by e2e "geo lookup failure fails closed". |
 | CSP `script-src 'self' https: 'unsafe-inline'` (tokens are in localStorage). | `script-src 'self'`, `worker-src 'self'`, `frame-src 'none'`; release gate checks it. |
 | Audit log: browser-posted events were stored as `source: "server"`, with free-form e-mail, via a racy KV read-modify-write. | client events labelled `client`; auth events recorded by the gateway; one KV key per event; no e-mail stored (local copy no longer stores it either). |

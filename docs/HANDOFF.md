@@ -6,10 +6,10 @@ Last updated: 2026-11-05 — full review and remediation, see `docs/REMEDIATION_
 
 ## 0) 2026-11-05 deployment checklist
 
-1. Apply migrations `0005` and `0006` (`npm run db:migrate`).
+1. Apply migrations `0005`–`0007` (`npm run db:migrate`) before deploying the worker. Removed/changed rows are archived in the `ofp_archive` schema.
 2. Set worker secrets: `PUSH_DATA_ENC_KEY`, `VAPID_PRIVATE_KEY` (+ optional `SUPABASE_SERVICE_ROLE_KEY`, `BLS_API_KEY`, `BEA_API_KEY`); vars `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT` (`npm run gen:vapid-keys`).
 3. Ensure dead-letter queues `ofp-ingest-dlq` and `ofp-push-dlq` exist.
-4. Enable CAPTCHA and review Auth rate limits in Supabase.
+4. Review Auth rate limits in Supabase. Do not enable CAPTCHA until the web app renders a CAPTCHA widget (the gateway already forwards `captcha_token`).
 5. Deploy worker, then Pages; run `npm run test:release-gate` and the smoke checks in README §10.3.
 
 ## 1) Purpose

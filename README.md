@@ -182,7 +182,7 @@ Status codes: `400` invalid input, `404` not found, `429` rate limited (`retry-a
 | Attribution visibility | UI surfaces include `license.attribution_text` where required |
 | Public route abuse controls | Edge Cache API for public reads, then per-scope rate limiting via `RateLimiterDO` on cache misses |
 | SEC fair-access | Declared user-agent and request rate limiting (`SecLimiterDO`) |
-| Auth hardening | Input size limits, zod validation, redirect allowlist, retry/circuit breaker (KV written only on state transitions), CAPTCHA token passthrough. Authoritative brute-force protection must be enabled in Supabase (rate limits + CAPTCHA), because the anon key also allows calling Supabase Auth directly |
+| Auth hardening | Input size limits, zod validation, redirect allowlist, retry/circuit breaker (KV written only on state transitions), CAPTCHA token passthrough (server side only — the web app has no CAPTCHA widget yet). Authoritative brute-force protection is Supabase's own Auth rate limiting, because the anon key also allows calling Supabase Auth directly |
 | Push privacy & delivery | Endpoint/keys encrypted with AES-GCM (one IV per field); RFC 8291/8292 delivery; endpoints limited to browser push services |
 | Consent compliance | EEA+UK+CH and US privacy-law states classified server-side; unknown/failed geo fails closed; TCF/GPP/USP bridge before ad script load |
 | Data integrity | Unique dedupe keys, items never re-dated, date-matched YoY, official ECB revisions applied with an audit trail |
@@ -288,10 +288,10 @@ npx wrangler deploy --config apps/worker/wrangler.toml
 
 Before the first deploy of this version:
 
-1. Apply migrations `0005` and `0006` (`npm run db:migrate`). `0006` corrects previously ingested data (see `docs/REMEDIATION_2026-11-05.md`).
+1. Apply migrations `0005`–`0007` (`npm run db:migrate`) **before** deploying the worker (the new worker reads columns they add). `0006` corrects previously ingested data and `0007` removes sample rows that the old seed inserted (they were being served as live indicators); every removed or changed row is copied to the `ofp_archive` schema first. See `docs/REMEDIATION_2026-11-05.md`.
 2. Set secrets: `PUSH_DATA_ENC_KEY`, `VAPID_PRIVATE_KEY` (and optionally `SUPABASE_SERVICE_ROLE_KEY`, `BLS_API_KEY`, `BEA_API_KEY`) with `npx wrangler secret put <NAME> --config apps/worker/wrangler.toml`; set `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT` as vars.
 3. Dead-letter queues `ofp-ingest-dlq` / `ofp-push-dlq` are referenced by `wrangler.toml`; create them if your account does not create them automatically (`npx wrangler queues create <name>`).
-4. In Supabase: enable CAPTCHA and review Auth rate limits (the gateway forwards `captcha_token`). Optionally point Hyperdrive at a dedicated least-privileged database role instead of `postgres`.
+4. In Supabase: review the Auth rate limits. Do **not** enable CAPTCHA yet: the gateway forwards `captcha_token`, but the web app does not render a CAPTCHA widget, so every sign-in would be rejected. Optionally point Hyperdrive at a dedicated least-privileged database role instead of `postgres`.
 
 ### 10.3 Post-Deploy Validation
 
