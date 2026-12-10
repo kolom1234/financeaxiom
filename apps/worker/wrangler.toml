@@ -3,6 +3,13 @@ main = "src/index.ts"
 compatibility_date = "2026-02-16"
 compatibility_flags = ["nodejs_compat"]
 
+# The API is served only on api.financeaxiom.com (route managed in the dashboard;
+# wrangler leaves routes alone when none are configured). Without these keys
+# wrangler deploy enables the workers.dev URL and per-version Preview URLs, which
+# bypass the zone's protections and expose previous versions.
+workers_dev = false
+preview_urls = false
+
 # Workers Logs: structured JSON logs (services/log.ts) are indexed and queryable.
 [observability]
 enabled = true

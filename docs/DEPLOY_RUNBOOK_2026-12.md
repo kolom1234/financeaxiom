@@ -51,11 +51,12 @@ npx wrangler queues list
 npx wrangler secret list --config apps/worker/wrangler.toml
 ```
 
-**workers.dev 결정**: 대시보드 Worker → Settings → Domains & Routes에서 workers.dev와 Preview URLs 상태를 확인합니다.
+**workers.dev / Preview URLs**: `wrangler.toml`에 `workers_dev = false`, `preview_urls = false`를 명시했습니다.
 
-- `wrangler.toml`에 `routes`와 `workers_dev`가 없으면 `wrangler deploy`가 두 주소를 모두 켭니다(wrangler 4.65 소스로 확인).
-- 꺼진 상태를 유지하려면 머지 전에 `wrangler.toml`에 `workers_dev = false`, `preview_urls = false`를 추가해야 합니다.
-- `api.financeaxiom.com` 라우트와 커스텀 도메인은 설정에 `routes`가 없으면 건드리지 않습니다.
+- 설정이 없으면 `wrangler deploy`가 두 주소를 모두 켭니다(wrangler 4.65 소스로 확인).
+- 켜 두면 존 보호 규칙을 우회하는 입구가 생기고, 이전 버전 코드에도 접근할 수 있게 됩니다.
+- 배포하면 두 주소가 꺼집니다. 외부 모니터 등이 `*.workers.dev` 주소를 쓰고 있다면 먼저 `api.financeaxiom.com`으로 바꿔야 합니다.
+- `api.financeaxiom.com` 라우트와 커스텀 도메인은 설정에 `routes`가 없으면 건드리지 않습니다. 크론과 큐 consumer는 그대로 배포됩니다.
 
 ## 1. 백업 (운영은 읽기만)
 
@@ -220,7 +221,7 @@ npx wrangler deploy --config apps/worker/wrangler.toml
 - 크론 4개(`*/2`, `*/5`, `0 */3`, `17 4 * * *`).
 - `ofp-ingest`, `ofp-push` consumer.
 - 쓰지 않는 vars(`GDELT_MODE`, `ADS_PROVIDER`, `CMP_PROVIDER`) 삭제.
-- workers.dev가 바뀌면 경고(0단계 참고).
+- workers.dev와 Preview URL이 켜져 있었다면 꺼짐(0단계 참고).
 
 **롤백**: `npx wrangler rollback <0단계에 기록한 version-id> --config apps/worker/wrangler.toml`. 그 사이 바뀐 시크릿 목록을 보여주고 확인을 받습니다. 이전 Worker는 마이그레이션된 DB에서도 동작하므로 DB는 그대로 둡니다.
 
