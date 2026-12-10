@@ -53,6 +53,12 @@ export interface UpsertContentItemInput {
   region: "US" | "EU" | "GLOBAL";
   meta: Record<string, unknown>;
   dedupeKey: string;
+  /**
+   * True when eventTime is the publisher's own timestamp (e.g. SEC acceptance
+   * time): then an existing row is corrected to it. Otherwise eventTime is the
+   * first-seen time and an existing row keeps its original event_time.
+   */
+  authoritativeEventTime?: boolean;
 }
 
 export interface UpsertEntityInput {
@@ -306,8 +312,9 @@ export async function recordObservationRevisions(
 
 /**
  * Atomic upsert keyed by (source_id, dedupe_key). On conflict the descriptive
- * fields are refreshed but `event_time` is NEVER changed, so an already-known
- * item cannot be re-dated and resurface as "new".
+ * fields are refreshed; `event_time` changes only when the caller supplies the
+ * publisher's authoritative time, so an already-known item cannot be re-dated
+ * to "now" and resurface as new.
  */
 export async function upsertContentItem(
   client: PgClient,
@@ -323,6 +330,7 @@ export async function upsertContentItem(
     values ($1, $2::timestamptz, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11)
     on conflict (source_id, dedupe_key) where dedupe_key is not null
     do update set
+      event_time = case when $12 then excluded.event_time else content_items.event_time end,
       item_type = excluded.item_type,
       headline_generated = excluded.headline_generated,
       summary_generated = excluded.summary_generated,
@@ -344,7 +352,8 @@ export async function upsertContentItem(
       input.isBreaking,
       input.region,
       JSON.stringify(meta),
-      input.dedupeKey
+      input.dedupeKey,
+      input.authoritativeEventTime ?? false
     ]
   );
   const row = result.rows[0] as Record<string, unknown>;

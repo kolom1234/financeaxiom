@@ -340,3 +340,50 @@ test("unknown entity shows not found instead of another company's news", async (
   await expect(page.getByText("Entity not found.")).toBeVisible();
   await expect(page.locator(".feed-list .feed-card")).toHaveCount(0);
 });
+
+test("new web works against the previous API's payloads (Pages can be deployed before the worker)", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  // Shapes recorded from the production API (old worker): no units/change/series_code,
+  // period rendered as String(Date), numeric yoy, GDELT meta without counts.
+  await page.unroute("**/api/indicators/key");
+  await page.route("**/api/indicators/key", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        data: {
+          cards: [
+            {
+              series_id: "fe24ffd5-0000-4000-8000-000000000001",
+              title: "US 10Y Treasury Yield",
+              latest_value: 5.01,
+              period: "Tue Dec 08 2026 00:00:00 GMT+0000 (Coordinated Universal Time)",
+              yoy: 0,
+              sparkline: [4.9, 4.95, 5.01],
+              source: { name: "Federal Reserve Board", policy_url: "https://www.federalreserve.gov/data.htm" },
+              license: { code: "FRB_PUBLIC", commercial_status: "allowed", attribution_text: "Source: Federal Reserve Board." }
+            }
+          ]
+        },
+        meta: { generated_at: "2026-12-10T00:00:00Z", cursor: null, cache: { hit: false, ttl: 120 } }
+      })
+    });
+  });
+  await page.route("**/api/geo", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true, data: { country: "US", region_policy: "NON_EU" }, meta: { generated_at: "2026-12-10T00:00:00Z", cursor: null, cache: { hit: false, ttl: 60 } } })
+    });
+  });
+  await page.route("**/api/push/config", async (route) => {
+    await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ ok: false, error: { message: "Not found." } }) });
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Key Indicators" })).toBeVisible();
+  await expect(page.getByText("2026-12-08").first()).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});

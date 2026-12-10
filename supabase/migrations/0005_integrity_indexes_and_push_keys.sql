@@ -174,9 +174,34 @@ create index if not exists idx_push_subscriptions_user
 
 -- -------------------------------------------------------------------
 -- 4) Tie user-owned rows to auth.users so deleting an account removes its
---    data (GDPR erasure). NOT VALID: enforced for new rows and cascades on
---    delete without failing on pre-existing orphans.
+--    data (GDPR erasure). Rows of accounts that no longer exist (orphans)
+--    are archived and removed first: with the FK in place, inserting a
+--    notification for such a user would fail and stall the push fan-out.
+--    NOT VALID: existing rows are not re-scanned; new rows are enforced and
+--    deletes cascade.
 -- -------------------------------------------------------------------
+create table if not exists ofp_archive.orphan_alert_rules_0005 (like public.alert_rules);
+create table if not exists ofp_archive.orphan_notification_events_0005 (like public.notification_events);
+create table if not exists ofp_archive.orphan_push_subscriptions_0005 (like public.push_subscriptions);
+
+insert into ofp_archive.orphan_alert_rules_0005
+select r.* from public.alert_rules r
+where not exists (select 1 from auth.users u where u.id = r.user_id);
+delete from public.alert_rules r
+where not exists (select 1 from auth.users u where u.id = r.user_id);
+
+insert into ofp_archive.orphan_notification_events_0005
+select e.* from public.notification_events e
+where not exists (select 1 from auth.users u where u.id = e.user_id);
+delete from public.notification_events e
+where not exists (select 1 from auth.users u where u.id = e.user_id);
+
+insert into ofp_archive.orphan_push_subscriptions_0005
+select s.* from public.push_subscriptions s
+where not exists (select 1 from auth.users u where u.id = s.user_id);
+delete from public.push_subscriptions s
+where not exists (select 1 from auth.users u where u.id = s.user_id);
+
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'fk_push_subscriptions_user') then

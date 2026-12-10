@@ -113,7 +113,9 @@ export async function ingestSec(ctx: IngestContext, cikInput: string): Promise<S
       isBreaking: now - Date.parse(eventTime) <= BREAKING_WINDOW_MS,
       region: "US",
       meta: { accession: filing.accession, cik, form_type: filing.formType, run_id: ctx.runId },
-      dedupeKey: `sec:${filing.accession}`
+      dedupeKey: `sec:${filing.accession}`,
+      // EDGAR's acceptance time is authoritative: also repairs rows an older worker re-dated.
+      authoritativeEventTime: filing.acceptedAt !== null
     });
     await linkItemEntity(ctx.client, item.itemId, "sec", "regulator");
     await linkItemEntityByCik(ctx.client, item.itemId, cik, "issuer");

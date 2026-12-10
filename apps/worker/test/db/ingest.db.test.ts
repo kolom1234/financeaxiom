@@ -224,6 +224,53 @@ describe("ingestion against real Postgres", () => {
     ]);
   });
 
+  it("SEC: repairs items the previous worker re-dated or inserted between migration 0005 and the deploy", async () => {
+    const now = Date.now();
+    const iso = (offsetHours: number) => new Date(now - offsetHours * 3_600_000).toISOString();
+    const submissions = (accessions: string[]) => ({
+      name: "NVIDIA CORP",
+      filings: {
+        recent: {
+          accessionNumber: accessions,
+          form: accessions.map(() => "8-K"),
+          filingDate: accessions.map((_, i) => iso(2 + i * 3).slice(0, 10)),
+          acceptanceDateTime: accessions.map((_, i) => iso(2 + i * 3)),
+          primaryDocument: accessions.map((_, i) => `nvda-8k-${i}.htm`)
+        }
+      }
+    });
+    const job: IngestQueueMessage = { job: "INGEST_SEC", run_id: "run-sec-heal", params: { cik: "0001045810" } };
+    mockUpstream({ "https://data.sec.gov/submissions/": () => Response.json(submissions(["0001045810-26-000110"])) });
+    await handleIngestJob(job, env());
+    vi.restoreAllMocks();
+
+    // The previous worker re-dated the known filing to its poll time ...
+    await testDb().query(`update content_items set event_time = now() where meta->>'accession' = '0001045810-26-000110'`);
+    // ... and inserted a newer one with its own SQL (dedupe key only in meta; the 0005 trigger fills the column).
+    await testDb().query(
+      `insert into content_items (item_type, event_time, headline_generated, source_id, license_id, is_breaking, region, meta)
+       select 'sec_filing', now(), '[Filing] NVIDIA 8-K filed', s.source_id, s.default_license_id, true, 'US',
+              '{"accession":"0001045810-26-000111","run_id":"old-worker","dedupe_key":"sec:0001045810-26-000111"}'::jsonb
+       from sources s where s.name = 'SEC EDGAR'`
+    );
+
+    mockUpstream({
+      "https://data.sec.gov/submissions/": () =>
+        Response.json(submissions(["0001045810-26-000111", "0001045810-26-000110"]))
+    });
+    await handleIngestJob(job, env());
+
+    const items = await testDb().query<{ accession: string; event_time: Date; n: number }>(
+      `select meta->>'accession' as accession, max(event_time) as event_time, count(*)::int as n
+       from content_items where meta->>'accession' in ('0001045810-26-000110', '0001045810-26-000111')
+       group by 1 order by 1`
+    );
+    expect(items.rows.map((row) => [row.accession, row.event_time.toISOString(), row.n])).toEqual([
+      ["0001045810-26-000110", iso(5), 1],
+      ["0001045810-26-000111", iso(2), 1]
+    ]);
+  });
+
   it("GDELT: uses a 24h timespan, drops the in-progress interval, dates items by interval end, de-duplicates", async () => {
     const timeline = {
       timeline: [

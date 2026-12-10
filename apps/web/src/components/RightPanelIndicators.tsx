@@ -310,7 +310,7 @@ export function RightPanelIndicators({
   const latest = selected.sparkline[selected.sparkline.length - 1] ?? selected.latest_value;
   const baseline = selected.sparkline[0] ?? latest;
   // Change across the sparkline window: percentage points for % series, % otherwise.
-  const isPercentSeries = selected.units.trim() === "%";
+  const isPercentSeries = (selected.units ?? "").trim() === "%";
   const movement = isPercentSeries ? latest - baseline : baseline === 0 ? 0 : ((latest - baseline) / Math.abs(baseline)) * 100;
   const movementSuffix = isPercentSeries ? " pp" : "%";
   const gradientId = `area-gradient-${selected.series_id.replace(/[^a-zA-Z0-9]/g, "")}`;

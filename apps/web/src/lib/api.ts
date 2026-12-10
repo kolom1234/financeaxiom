@@ -134,9 +134,49 @@ export interface IndicatorsResult {
   asOf: string | null;
 }
 
+/** ISO date for a period; accepts "YYYY-MM-DD" and the previous API's `String(Date)` output. */
+function normalizePeriod(value: unknown): string {
+  const text = typeof value === "string" ? value : "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return text;
+  }
+  const parsed = Date.parse(text);
+  return Number.isNaN(parsed) ? text : new Date(parsed).toISOString().slice(0, 10);
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Accepts both the current card shape and the previous API's (no units /
+ * change / change_unit / series_code, `period` as String(Date)), so this
+ * bundle can be deployed before or after the worker.
+ */
+export function normalizeIndicatorCard(raw: Partial<IndicatorCard> & Record<string, unknown>): IndicatorCard {
+  const units = typeof raw.units === "string" ? raw.units : "";
+  const sparkline = Array.isArray(raw.sparkline) ? raw.sparkline.map(Number).filter(Number.isFinite) : [];
+  return {
+    series_id: String(raw.series_id ?? ""),
+    series_code: typeof raw.series_code === "string" ? raw.series_code : String(raw.series_id ?? ""),
+    title: String(raw.title ?? ""),
+    units,
+    is_derived: Boolean(raw.is_derived),
+    latest_value: finiteOrNull(raw.latest_value) ?? 0,
+    period: normalizePeriod(raw.period),
+    yoy: finiteOrNull(raw.yoy),
+    change: finiteOrNull(raw.change),
+    change_unit: typeof raw.change_unit === "string" ? raw.change_unit : units.trim() === "%" ? "pp" : units,
+    sparkline,
+    source: (raw.source as IndicatorCard["source"]) ?? { name: "Unknown" },
+    license: (raw.license as IndicatorCard["license"]) ?? { attribution_text: "" }
+  };
+}
+
 export async function getIndicators(): Promise<IndicatorsResult> {
-  const result = await fetchEnvelope<{ cards: IndicatorCard[] }>("/api/indicators/key", { cards: [] });
-  return { cards: result.data.cards, meta: result.meta, stale: result.stale, error: result.error, asOf: result.asOf };
+  const result = await fetchEnvelope<{ cards: Array<Partial<IndicatorCard> & Record<string, unknown>> }>("/api/indicators/key", { cards: [] });
+  const cards = Array.isArray(result.data.cards) ? result.data.cards.map(normalizeIndicatorCard) : [];
+  return { cards, meta: result.meta, stale: result.stale, error: result.error, asOf: result.asOf };
 }
 
 /**

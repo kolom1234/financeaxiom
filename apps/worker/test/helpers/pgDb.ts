@@ -78,7 +78,14 @@ export function migrationFiles(): string[] {
     .sort();
 }
 
-export async function resetTestDb(options: { seed?: boolean; sampleData?: boolean } = {}): Promise<PGlite> {
+export interface ResetOptions {
+  seed?: boolean;
+  sampleData?: boolean;
+  /** Apply only migrations whose 4-digit prefix is <= this (e.g. "0004" = the schema production runs before 0005). */
+  migrationsUpTo?: string;
+}
+
+export async function resetTestDb(options: ResetOptions = {}): Promise<PGlite> {
   if (state.db) {
     await state.db.close();
   }
@@ -87,7 +94,10 @@ export async function resetTestDb(options: { seed?: boolean; sampleData?: boolea
     parsers: pgCompatibleParsers()
   });
   await db.exec(SUPABASE_BOOTSTRAP_SQL);
-  for (const file of migrationFiles()) {
+  const files = migrationFiles().filter(
+    (file) => options.migrationsUpTo === undefined || file.slice(0, 4) <= options.migrationsUpTo
+  );
+  for (const file of files) {
     const sql = readFileSync(`${SUPABASE_DIR}migrations/${file}`, "utf8");
     try {
       await db.exec(sql);
