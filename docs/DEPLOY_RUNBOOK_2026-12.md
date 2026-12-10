@@ -19,6 +19,26 @@
   - 롤백 후 행 수와 public 스키마 정의가 백업 시점과 같았음.
   - `db push`는 파일 단위로 원자적으로 적용됨. 파일 하나가 실패하면 그 파일의 변경이 모두 롤백되고, 이력에도 기록되지 않으며, 다음 파일은 실행되지 않음.
 
+## DB 단계를 한 번에: `scripts/db/deploy-db.mjs`
+
+Windows(PowerShell, Git Bash), macOS, Linux에서 똑같이 동작합니다. 필요한 것은 **Node와 Docker Desktop**뿐이고, pg 도구는 모두 `postgres` 공식 이미지 안에서 실행됩니다. 아래 1·2·7단계의 수동 명령을 그대로 자동화한 것입니다.
+
+```bash
+node scripts/db/deploy-db.mjs backup      # 1단계 (읽기 전용)
+npx supabase db push --dry-run            # 0005, 0006, 0007만
+npx supabase db push                      # 2단계 (운영 변경)
+node scripts/db/deploy-db.mjs verify      # 2단계 사후 검증 (읽기 전용)
+```
+
+**스크립트 동작**
+- **접속 문자열:** `DB_URL` 환경변수에서 읽고, 없으면 숨김 입력으로 받습니다. Docker에는 변수 이름으로만 넘겨 명령줄에 비밀번호가 드러나지 않습니다.
+- **백업 폴더:** `~/ofp-backups/<시각>`(Windows는 `C:\Users\<이름>\ofp-backups\…`)에 생성됩니다.
+- **`backup`:** preflight 저장, 행 수 저장, pg_dump, sha256 기록, 임시 컨테이너 복원 테스트, 행 수 비교까지 하고 `summary_backup.txt`를 남깁니다. 이미 0005가 적용된 DB, 0001~0004 미적용, preflight `ord` 1·22 ≠ 0, Transaction pooler(6543) 주소에서는 멈춥니다.
+- **`verify`:** 보관 행 수를 백업 시점 예측과 대조하고, 사후 조건과 이력을 확인한 뒤 `summary_verify.txt`를 남깁니다.
+- **`rollback`:** 최후 수단입니다. `ROLLBACK`을 입력해야 진행되고, sha256으로 백업을 확인한 뒤 predrop과 복원을 한 트랜잭션으로 실행하고 행 수를 비교합니다. 그다음 `npx supabase migration repair --status reverted 0005 0006 0007`을 실행하라고 안내합니다.
+
+**검증 방법:** 이 세 명령은 가짜 운영 DB를 상대로 실제와 같은 방식으로 실행해 확인했습니다. 가짜 운영 DB는 PostgreSQL 17 컨테이너에 Supabase와 같은 권한 구조(`postgres`는 superuser가 아님)와 CLI 이력 `0001`~`0004`를 갖춘 것입니다. 도구 컨테이너는 Docker 네트워크로 연결했습니다.
+
 ## 0. 준비 (운영 변경 없음)
 
 ```bash
