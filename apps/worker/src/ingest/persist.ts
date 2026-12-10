@@ -1,8 +1,11 @@
 import { gateA_licenseSnapshot, gateF_fredHardBlock } from "../compliance/gates";
 import type { PgClient } from "../services/db";
 import { sha256Hex } from "../services/hash";
+import { logEvent } from "../services/log";
 import {
+  deleteObservationsExcept,
   getExistingObservations,
+  getStoredDerivationMethod,
   recordObservationRevisions,
   resolveLicenseContext,
   resolveSourceContext,
@@ -32,15 +35,39 @@ export async function licenseIdFor(client: PgClient, code: string, source: Sourc
   return gateA_licenseSnapshot({ license_id: license?.licenseId ?? source.defaultLicenseId }).license_id as string;
 }
 
-/** Upserts a series and all its observations (one statement each). Returns the series id. */
+/**
+ * Upserts a series and all its observations (one statement each). Returns the series id.
+ *
+ * A derived series whose stored derivation method differs from this one was
+ * computed differently (e.g. by the previous worker version, still running
+ * between migration 0006 and the deploy). Its values are not comparable, so
+ * only the values computed now are kept.
+ */
 export async function persistSeries(client: PgClient, definition: UpsertSeriesInput, points: NumPoint[]): Promise<string> {
   gateA_licenseSnapshot({ license_id: definition.licenseId });
+  const method = typeof definition.derivation?.method === "string" ? definition.derivation.method : null;
+  const storedMethod = definition.isDerived
+    ? await getStoredDerivationMethod(client, definition.sourceId, definition.seriesCode)
+    : undefined;
   const seriesId = await upsertSeries(client, definition);
   await upsertSeriesObservations(
     client,
     seriesId,
     points.map((point) => ({ obsDate: point.obsDate, valueRaw: point.valueRaw, valueNum: point.valueNum }))
   );
+  if (storedMethod !== undefined && storedMethod !== method && points.length > 0) {
+    const removed = await deleteObservationsExcept(
+      client,
+      seriesId,
+      points.map((point) => point.obsDate)
+    );
+    logEvent("info", "derived_series_method_changed", {
+      series_code: definition.seriesCode,
+      previous_method: storedMethod,
+      method,
+      removed_observations: removed
+    });
+  }
   return seriesId;
 }
 

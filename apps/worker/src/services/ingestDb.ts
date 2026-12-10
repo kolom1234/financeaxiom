@@ -216,6 +216,31 @@ export async function upsertSeries(client: PgClient, input: UpsertSeriesInput): 
   return result.rows[0].series_id as string;
 }
 
+/** Stored `derivation.method` of a derived series; `undefined` when the series does not exist yet. */
+export async function getStoredDerivationMethod(
+  client: PgClient,
+  sourceId: string,
+  seriesCode: string
+): Promise<string | null | undefined> {
+  const result = await client.query(
+    `select derivation->>'method' as method from series where source_id = $1 and series_code = $2 and is_derived = true`,
+    [sourceId, seriesCode]
+  );
+  if (result.rows.length === 0) {
+    return undefined;
+  }
+  return (result.rows[0].method as string | null) ?? null;
+}
+
+/** Deletes the series' observations on every date not in `keepDates`. Returns the number removed. */
+export async function deleteObservationsExcept(client: PgClient, seriesId: string, keepDates: string[]): Promise<number> {
+  const result = await client.query(
+    `delete from series_observations where series_id = $1 and not (obs_date = any($2::date[]))`,
+    [seriesId, keepDates]
+  );
+  return result.rowCount ?? 0;
+}
+
 /** Existing raw values for the given dates, keyed by YYYY-MM-DD. */
 export async function getExistingObservations(
   client: PgClient,

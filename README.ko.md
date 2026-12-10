@@ -294,7 +294,7 @@ npx wrangler deploy --config apps/worker/wrangler.toml
 4. `wrangler.toml`이 참조하는 DLQ `ofp-ingest-dlq`/`ofp-push-dlq`가 자동 생성되지 않는 계정이면 `npx wrangler queues create <name>`으로 생성.
 5. Supabase에서 Auth 레이트리밋을 점검. CAPTCHA는 아직 **켜지 마세요**: 게이트웨이는 `captcha_token`을 전달하지만 웹 앱에 CAPTCHA 위젯이 없어 모든 로그인이 거부됩니다. 가능하면 Hyperdrive가 `postgres` 대신 최소 권한 전용 DB 롤을 사용하도록 설정.
 
-단계별 배포 중 호환성(테스트로 검증): 이전 Worker는 마이그레이션된 DB에서도 동작합니다(기존 컬럼만 사용, 트리거가 이전 Worker의 insert에 `dedupe_key`를 채움, 이전 Worker가 다시 날짜를 바꾼 SEC 항목은 새 Worker의 다음 SEC 실행에서 바로잡힘). 새 웹 번들은 이전 API 응답도 처리하지만(e2e "new web works against the previous API's payloads") 이전 번들은 새 응답을 처리하지 못하므로 Pages를 Worker보다 먼저 배포합니다. 기존 `PUSH_DATA_ENC_KEY`는 덮어쓰지 마세요: 저장된 푸시 구독이 이 키로 암호화되어 있습니다.
+단계별 배포 중 호환성(테스트로 검증): 이전 Worker는 마이그레이션된 DB에서도 동작합니다(기존 컬럼만 사용, 트리거가 이전 Worker의 insert에 `dedupe_key`를 채움, 이전 Worker가 다시 날짜를 바꾼 SEC 항목은 새 Worker의 다음 SEC 실행에서 바로잡히고, 이전 Worker가 3시간 주기 매크로 실행에서 옛 방식으로 다시 계산한 CPI YoY 같은 파생값은 새 Worker의 첫 실행에서 교체됨). 새 웹 번들은 이전 API 응답도 처리하지만(e2e "new web works against the previous API's payloads") 이전 번들은 새 응답을 처리하지 못하므로 Pages를 Worker보다 먼저 배포합니다. 기존 `PUSH_DATA_ENC_KEY`는 덮어쓰지 마세요: 저장된 푸시 구독이 이 키로 암호화되어 있습니다.
 
 ### 10.3 배포 후 검증
 

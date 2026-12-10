@@ -110,6 +110,63 @@ describe("ingestion against real Postgres", () => {
     expect((await observations("US_UNEMPLOYMENT_RATE")).every((row) => row.value_raw === "4.100")).toBe(true);
   });
 
+  it("BLS: replaces CPI YoY values the previous worker computed with another method, and prunes nothing in steady state", async () => {
+    const cpi = (year: number, month: number) => 300 + (year - 2024) * 12 + month;
+    const bls = () =>
+      mockUpstream({
+        "https://api.bls.gov/": () =>
+          Response.json({
+            status: "REQUEST_SUCCEEDED",
+            Results: {
+              series: [
+                { seriesID: "CUUR0000SA0", data: blsRows(cpi) },
+                { seriesID: "LNS14000000", data: blsRows(() => 4.1) },
+                { seriesID: "CES0000000001", data: blsRows((y, m) => 158000 + m) },
+                { seriesID: "CES0500000003", data: blsRows(() => 35.5) }
+              ]
+            }
+          })
+      });
+    const setObservation = (date: string, value: string) =>
+      testDb().query(
+        `insert into series_observations (series_id, obs_date, value_raw, value_num)
+         select series_id, $1::date, $2::text, $2::text::numeric from series where series_code = 'US_CPI_YOY' and is_derived
+         on conflict (series_id, obs_date) do update set value_raw = excluded.value_raw, value_num = excluded.value_num`,
+        [date, value]
+      );
+    const expectedSep2026 = Number((((cpi(2026, 9) - cpi(2025, 9)) / cpi(2025, 9)) * 100).toFixed(1));
+
+    bls();
+    await handleIngestJob(macro("BLS"), env());
+    vi.restoreAllMocks();
+
+    // The previous worker's BLS run (between 0006 and the deploy): its own method, position-based values.
+    await testDb().query(
+      `update series set derivation = '{"method":"yoy_from_bls_cpi_raw"}' where series_code = 'US_CPI_YOY' and is_derived`
+    );
+    await setObservation("2026-09-01", "9.9");
+    await setObservation("2025-10-01", "7.7"); // a date the date-matched YoY cannot compute
+    bls();
+    await handleIngestJob(macro("BLS"), env());
+    vi.restoreAllMocks();
+
+    let byDate = new Map((await observations("US_CPI_YOY")).map((row) => [row.obs_date, row.value_num]));
+    expect(byDate.get("2026-09-01")).toBe(expectedSep2026);
+    expect(byDate.has("2025-10-01")).toBe(false);
+    const method = await testDb().query<{ method: string }>(
+      `select derivation->>'method' as method from series where series_code = 'US_CPI_YOY' and is_derived`
+    );
+    expect(method.rows[0]!.method).toBe("yoy_date_matched");
+
+    // Same method: older history outside this run's window is kept.
+    await setObservation("2023-06-01", "3.0");
+    bls();
+    await handleIngestJob(macro("BLS"), env());
+    byDate = new Map((await observations("US_CPI_YOY")).map((row) => [row.obs_date, row.value_num]));
+    expect(byDate.get("2023-06-01")).toBe(3);
+    expect(byDate.get("2026-09-01")).toBe(expectedSep2026);
+  });
+
   it("BLS: a non-success status fails the job instead of reporting success", async () => {
     mockUpstream({ "https://api.bls.gov/": () => Response.json({ status: "REQUEST_NOT_PROCESSED", message: ["daily threshold reached"] }) });
     await expect(handleIngestJob(macro("BLS"), env())).rejects.toThrow(/REQUEST_NOT_PROCESSED/);
