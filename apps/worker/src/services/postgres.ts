@@ -813,20 +813,60 @@ export async function deleteUserData(
   });
 }
 
-/** Retention: deletes ephemeral index items and old notification events. */
+export const RETENTION_BATCH_ROWS = 2_000;
+export const RETENTION_MAX_ROWS_PER_RUN = 20_000;
+
+/**
+ * Retention: deletes ephemeral index items and old notification events, oldest
+ * first, in small batches (each its own short statement) and at most
+ * RETENTION_MAX_ROWS_PER_RUN rows per run, so a large backlog is worked off over
+ * several daily runs instead of one long delete that loads the database.
+ */
 export async function applyRetention(
   env: Env,
-  input: { gdeltDays: number; notificationDays: number }
-): Promise<{ gdelt_items: number; notification_events: number }> {
+  input: { gdeltDays: number; notificationDays: number; batchRows?: number; maxRowsPerRun?: number }
+): Promise<{ gdelt_items: number; notification_events: number; more: boolean }> {
+  const batchRows = input.batchRows ?? RETENTION_BATCH_ROWS;
+  const maxRows = input.maxRowsPerRun ?? RETENTION_MAX_ROWS_PER_RUN;
   return withDb(env, async (client) => {
-    const gdelt = await client.query(
-      `delete from content_items where item_type = 'gdelt_link' and event_time < now() - make_interval(days => $1)`,
-      [input.gdeltDays]
-    );
-    const events = await client.query(
-      `delete from notification_events where created_at < now() - make_interval(days => $1)`,
-      [input.notificationDays]
-    );
-    return { gdelt_items: gdelt.rowCount ?? 0, notification_events: events.rowCount ?? 0 };
+    const deleteBatch = async (sql: string, days: number, limit: number): Promise<number> =>
+      (await client.query(sql, [days, limit])).rowCount ?? 0;
+    const counts = { gdelt_items: 0, notification_events: 0 };
+    let budget = maxRows;
+    const steps: Array<[keyof typeof counts, string, number]> = [
+      [
+        "gdelt_items",
+        `delete from content_items where item_id in (
+           select item_id from content_items
+           where item_type = 'gdelt_link' and event_time < now() - make_interval(days => $1)
+           order by event_time limit $2)`,
+        input.gdeltDays
+      ],
+      [
+        "notification_events",
+        `delete from notification_events where notification_id in (
+           select notification_id from notification_events
+           where created_at < now() - make_interval(days => $1)
+           order by created_at limit $2)`,
+        input.notificationDays
+      ]
+    ];
+    let more = false;
+    for (const [key, sql, days] of steps) {
+      while (budget > 0) {
+        const limit = Math.min(batchRows, budget);
+        const deleted = await deleteBatch(sql, days, limit);
+        counts[key] += deleted;
+        budget -= deleted;
+        if (deleted < limit) {
+          break;
+        }
+      }
+      if (budget <= 0) {
+        more = true;
+        break;
+      }
+    }
+    return { ...counts, more };
   });
 }

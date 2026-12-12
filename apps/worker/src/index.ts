@@ -1,3 +1,4 @@
+import { UpstreamError } from "./ingest/http";
 import { handleAccountDelete } from "./routes/account";
 import { handleAccountAuditGet, handleAccountAuditPost } from "./routes/accountAudit";
 import { handleAlertsDelete, handleAlertsGet, handleAlertsPost } from "./routes/alerts";
@@ -276,15 +277,24 @@ async function handleQueueBatch(batch: MessageBatch<IngestQueueMessage | PushQue
     } catch (error) {
       const attempts = (message as { attempts?: number }).attempts ?? 1;
       const delaySeconds = Math.min(MAX_RETRY_DELAY_SECONDS, 30 * 2 ** Math.max(0, attempts - 1));
+      // Retrying cannot help when the next scheduled run (minutes away) covers the job,
+      // or when the upstream refused for a non-transient reason (4xx, exhausted daily
+      // quota): it only spends the quota again. Those failures are logged and acknowledged.
+      const willRetry = !(SUPERSEDED_BY_NEXT_RUN.has(String(job)) || (error instanceof UpstreamError && !error.retryable));
       logEvent("error", "queue_job_failed", {
         queue: batch.queue,
         job: String(job),
         run_id: (body as { run_id?: unknown } | null)?.run_id,
         attempts,
-        retry_in_seconds: delaySeconds,
+        will_retry: willRetry,
+        ...(willRetry ? { retry_in_seconds: delaySeconds } : {}),
         ...describeError(error)
       });
-      message.retry({ delaySeconds });
+      if (willRetry) {
+        message.retry({ delaySeconds });
+      } else {
+        message.ack();
+      }
     }
   }
 }

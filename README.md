@@ -265,8 +265,8 @@ npm run -w apps/web dev -- --host 127.0.0.1 --port 4173
 | `EVENT_HUB_INTERNAL_TOKEN` | Internal auth token for event hub calls |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Web Push credentials (`npm run gen:vapid-keys`; subject `mailto:` or `https:`). Push is disabled until all are set |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional secret: lets `/api/account/delete` remove the Supabase Auth user |
-| `BLS_API_KEY` / `BEA_API_KEY` / `EIA_API_KEY` | Upstream API keys (BLS optional; BEA ingestion is skipped without a key) |
-| `GDELT_RETENTION_DAYS` / `NOTIFICATION_RETENTION_DAYS` | Retention windows (default 90 days) |
+| `BLS_API_KEY` / `BEA_API_KEY` / `EIA_API_KEY` | Upstream API keys. BLS works without a key but is limited to 25 requests/day, which retries or a backlog can exhaust; a free registration key allows 500/day. BEA ingestion is skipped without a key |
+| `GDELT_RETENTION_DAYS` / `NOTIFICATION_RETENTION_DAYS` | Retention windows (default 90 days). The daily job deletes at most 20,000 rows per run, oldest first, in batches of 2,000 |
 | `ALLOWED_ORIGINS` / `AUTH_ALLOWED_REDIRECT_ORIGINS` | CORS and redirect allowlists |
 
 Security note: never commit real secret values. `.gitignore` blocks `.env*`, `.dev.vars*`, `.wrangler/`, and key/certificate patterns.

@@ -6,6 +6,15 @@ import type { IngestContext, SourceRunResult } from "./types";
 
 const ECB_STATS = "https://www.ecb.europa.eu/stats/";
 
+/**
+ * Euro area HICP, all items, index (Eurostat via the ECB Data Portal). From the
+ * January 2026 release the series is published in the HICP dataflow with
+ * 2025 = 100; the former ICP/M.U2.N.000000.4.INX (2015 = 100) ends in 2025-12.
+ * Switching rebases the stored raw values; each change is kept in
+ * series_observation_revisions.
+ */
+export const ECB_HICP_SERIES = "HICP/M.U2.N.000000.4D0.INX";
+
 /** ECB csvdata: locate TIME_PERIOD / OBS_VALUE by header, falling back to their usual positions (7, 8). */
 export function parseEcbCsv(csv: string): NumPoint[] {
   const [header, ...rows] = parseCsv(csv);
@@ -33,7 +42,7 @@ export async function ingestEcb(ctx: IngestContext): Promise<SourceRunResult> {
 
   const startPeriod = `${new Date().getUTCFullYear() - 3}-01`;
   const csv = await fetchText(
-    `https://data-api.ecb.europa.eu/service/data/ICP/M.U2.N.000000.4.INX?format=csvdata&detail=dataonly&startPeriod=${startPeriod}`,
+    `https://data-api.ecb.europa.eu/service/data/${ECB_HICP_SERIES}?format=csvdata&detail=dataonly&startPeriod=${startPeriod}`,
     {},
     "ecb"
   );
