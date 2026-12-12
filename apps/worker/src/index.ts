@@ -242,12 +242,27 @@ export async function handleApi(request: Request, env: Env, ctx?: ExecutionConte
 
 const MAX_RETRY_DELAY_SECONDS = 15 * 60;
 
+/**
+ * SEC and GDELT runs re-read their whole window (the latest filings / a 24-hour
+ * timeline), so a message that waited longer than this, e.g. in a backlog after
+ * an outage, is covered by a newer run and is acknowledged without running.
+ */
+const STALE_INGEST_MS = 10 * 60_000;
+const SUPERSEDED_BY_NEXT_RUN = new Set<string>(["INGEST_SEC", "INGEST_GDELT"]);
+
 async function handleQueueBatch(batch: MessageBatch<IngestQueueMessage | PushQueueMessage>, env: Env): Promise<void> {
   for (const message of batch.messages) {
     const body = message.body as unknown;
     const job = (body as { job?: unknown } | null)?.job;
     try {
       if (isIngestMessage(body)) {
+        const enqueuedAt = (message as { timestamp?: Date }).timestamp;
+        const ageMs = enqueuedAt instanceof Date ? Date.now() - enqueuedAt.getTime() : 0;
+        if (SUPERSEDED_BY_NEXT_RUN.has(body.job) && ageMs > STALE_INGEST_MS) {
+          logEvent("info", "queue_job_skipped_stale", { job: body.job, run_id: body.run_id, age_seconds: Math.round(ageMs / 1000) });
+          message.ack();
+          continue;
+        }
         await handleIngestJob(body, env);
       } else if (isPushMessage(body)) {
         await handlePushJob(body, env);

@@ -190,6 +190,32 @@ describe("ingestion against real Postgres", () => {
     expect(delays).toEqual([60]);
   });
 
+  it("queue: SEC/GDELT messages older than 10 minutes are acknowledged without running; macro jobs still run", async () => {
+    mockUpstream({ "https://api.bls.gov/": () => new Response("upstream down", { status: 503 }) });
+    const outcomes: string[] = [];
+    const stale = new Date(Date.now() - 20 * 60_000);
+    const message = (body: unknown, timestamp: Date) => ({
+      body,
+      timestamp,
+      attempts: 1,
+      ack: () => outcomes.push(`ack:${(body as { job: string }).job}`),
+      retry: () => outcomes.push(`retry:${(body as { job: string }).job}`)
+    });
+    await worker.queue(
+      {
+        queue: "ofp-ingest",
+        messages: [
+          message({ job: "INGEST_SEC", run_id: "old-sec", params: { cik: "0001045810" } }, stale),
+          message({ job: "INGEST_GDELT", run_id: "old-gdelt", params: {} }, stale),
+          message(macro("BLS"), stale)
+        ]
+      } as any,
+      env()
+    );
+    // No SEC/GDELT upstream call was made (mockUpstream throws on unexpected hosts, which would be a retry).
+    expect(outcomes).toEqual(["ack:INGEST_SEC", "ack:INGEST_GDELT", "retry:INGEST_MACRO"]);
+  });
+
   it("BEA: stores Table 1.1.1 growth rates as published, and skips explicitly without a key", async () => {
     await expect(handleIngestJob(macro("BEA"), env())).resolves.toEqual([expect.objectContaining({ status: "skipped" })]);
 
@@ -361,11 +387,43 @@ describe("ingestion against real Postgres", () => {
   });
 
   it("GDELT: the job fails only when every tracked company failed", async () => {
-    mockUpstream({ "https://api.gdeltproject.org/": () => new Response("Please limit requests to one every 5 seconds") });
+    mockUpstream({ "https://api.gdeltproject.org/": () => new Response("upstream error", { status: 500 }) });
     await expect(
       withDb(env(), (client) =>
-        ingestGdelt({ client, env: env(), runId: "run-throttled" }, { companies: TRACKED_COMPANIES.slice(0, 2), sleep: async () => undefined })
+        ingestGdelt({ client, env: env(), runId: "run-down" }, { companies: TRACKED_COMPANIES.slice(0, 2), sleep: async () => undefined })
       )
     ).rejects.toThrow(/all 2 tracked companies failed/);
+  });
+
+  it("GDELT: stops the run at the first throttle response instead of retrying every company", async () => {
+    for (const throttle of [() => new Response("rate limited", { status: 429 }), () => new Response("Please limit requests to one every 5 seconds")]) {
+      vi.restoreAllMocks();
+      const spy = mockUpstream({ "https://api.gdeltproject.org/": throttle });
+      const result = await withDb(env(), (client) =>
+        ingestGdelt({ client, env: env(), runId: "run-throttled" }, { companies: TRACKED_COMPANIES.slice(0, 3), sleep: async () => undefined })
+      );
+      expect(spy).toHaveBeenCalledTimes(1); // one attempt, no further companies
+      expect(result.note).toBe("failures=1 no_data=0 stopped=throttled skipped=2");
+    }
+  });
+
+  it("GDELT: stops when the run budget is spent, so runs cannot pile up behind each other", async () => {
+    let clock = 0;
+    const spy = mockUpstream({ "https://api.gdeltproject.org/": () => new Response("upstream error", { status: 500 }) });
+    const result = await withDb(env(), (client) =>
+      ingestGdelt(
+        { client, env: env(), runId: "run-budget" },
+        {
+          companies: TRACKED_COMPANIES.slice(0, 3),
+          now: () => clock,
+          budgetMs: 4 * 60_000,
+          sleep: async () => {
+            clock += 5 * 60_000; // a slow upstream: the first spacing already exceeds the budget
+          }
+        }
+      )
+    );
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(result.note).toBe("failures=2 no_data=0 stopped=budget skipped=1");
   });
 });
