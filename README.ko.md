@@ -265,8 +265,8 @@ npm run -w apps/web dev -- --host 127.0.0.1 --port 4173
 | `EVENT_HUB_INTERNAL_TOKEN` | 내부 이벤트 허브 토큰 |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Web Push 자격정보(`npm run gen:vapid-keys`, subject는 `mailto:` 또는 `https:`). 모두 설정되기 전까지 푸시는 비활성 |
 | `SUPABASE_SERVICE_ROLE_KEY` | 선택 secret: `/api/account/delete`에서 Supabase Auth 사용자까지 삭제 |
-| `BLS_API_KEY` / `BEA_API_KEY` / `EIA_API_KEY` | 외부 API 키(BLS는 선택, BEA는 키가 없으면 수집 건너뜀) |
-| `GDELT_RETENTION_DAYS` / `NOTIFICATION_RETENTION_DAYS` | 보존 기간(기본 90일) |
+| `BLS_API_KEY` / `BEA_API_KEY` / `EIA_API_KEY` | 외부 API 키. BLS는 키 없이도 동작하지만 하루 25회 한도라 재시도나 적체로 쉽게 소진됨(무료 등록 키는 하루 500회). BEA는 키가 없으면 수집 건너뜀 |
+| `GDELT_RETENTION_DAYS` / `NOTIFICATION_RETENTION_DAYS` | 보존 기간(기본 90일). 매일 실행되는 정리 작업은 오래된 것부터 2,000행씩, 1회 최대 20,000행까지만 삭제 |
 | `ALLOWED_ORIGINS` / `AUTH_ALLOWED_REDIRECT_ORIGINS` | CORS 및 redirect allowlist |
 
 보안 주의: 실제 비밀값은 절대 커밋하지 마세요. `.gitignore`는 `.env*`, `.dev.vars*`, `.wrangler/`, 인증서/키 패턴을 차단하도록 설정되어 있습니다.

@@ -253,7 +253,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://api.financeaxiom.com/api/series
 curl -s https://api.financeaxiom.com/api/push/config                                              # enabled: true
 curl -s 'https://api.financeaxiom.com/api/feed?tab=breaking' | jq '.data.items | length'
 curl -sI -H 'Origin: https://evil.example' 'https://api.financeaxiom.com/api/feed' | grep -i access-control-allow-origin || echo "no ACAO (OK)"
-curl -sI https://api.financeaxiom.com/api/legal | grep -i x-request-id
+# x-request-id is only set on 5xx responses (log correlation), so it is not checked here.
 npx wrangler tail open-finance-pulse-worker --format pretty
 ```
 

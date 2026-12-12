@@ -3,6 +3,7 @@ import worker from "../../src/index";
 import { handleIngestJob } from "../../src/ingest/queue";
 import { ingestGdelt } from "../../src/ingest/sources/gdelt";
 import { withDb } from "../../src/services/db";
+import { applyRetention } from "../../src/services/postgres";
 import { TRACKED_COMPANIES } from "../../src/ingest/trackedCompanies";
 import { createMockEnv } from "../helpers/mockEnv";
 import { resetTestDb, testDb } from "../helpers/pgDb";
@@ -216,6 +217,58 @@ describe("ingestion against real Postgres", () => {
     expect(outcomes).toEqual(["ack:INGEST_SEC", "ack:INGEST_GDELT", "retry:INGEST_MACRO"]);
   });
 
+  it("queue: failures the next run covers (SEC/GDELT) or that are not transient (BLS quota) are acknowledged, not retried", async () => {
+    mockUpstream({
+      "https://data.sec.gov/submissions/": () => new Response("unavailable", { status: 500 }),
+      "https://api.bls.gov/": () => Response.json({ status: "REQUEST_NOT_PROCESSED", message: ["daily threshold reached"] })
+    });
+    const outcomes: string[] = [];
+    const message = (body: { job: string }) => ({
+      body,
+      attempts: 1,
+      ack: () => outcomes.push(`ack:${body.job}`),
+      retry: () => outcomes.push(`retry:${body.job}`)
+    });
+    await worker.queue(
+      {
+        queue: "ofp-ingest",
+        messages: [message({ job: "INGEST_SEC", run_id: "sec-down", params: { cik: "0001045810" } } as never), message(macro("BLS"))]
+      } as any,
+      env()
+    );
+    expect(outcomes).toEqual(["ack:INGEST_SEC", "ack:INGEST_MACRO"]);
+  });
+
+  it("retention: deletes expired GDELT items oldest first in bounded batches, keeping everything else", async () => {
+    const db = testDb();
+    await db.query(`delete from content_items where item_type = 'gdelt_link'`);
+    await db.query(
+      `insert into content_items (item_type, event_time, headline_generated, source_id, license_id, meta, dedupe_key)
+       select 'gdelt_link', now() - make_interval(days => 120, mins => n), 'old signal ' || n, s.source_id, s.default_license_id,
+              jsonb_build_object('run_id', 'r'), 'gdelt:retention-test:old-' || n
+       from sources s, generate_series(1, 25) n where s.name = 'GDELT'
+       union all
+       select 'gdelt_link', now() - make_interval(hours => n), 'new signal ' || n, s.source_id, s.default_license_id,
+              jsonb_build_object('run_id', 'r'), 'gdelt:retention-test:new-' || n
+       from sources s, generate_series(1, 3) n where s.name = 'GDELT'
+       union all
+       select 'macro_update', now() - interval '400 days', 'old macro item', s.source_id, s.default_license_id,
+              jsonb_build_object('run_id', 'r'), 'macro:retention-test:old'
+       from sources s where s.name = 'ECB'`
+    );
+    const count = async (where: string) =>
+      (await db.query<{ n: number }>(`select count(*)::int as n from content_items where ${where}`)).rows[0]!.n;
+    const options = { gdeltDays: 90, notificationDays: 90, batchRows: 10, maxRowsPerRun: 20 };
+
+    expect(await applyRetention(env(), options)).toEqual({ gdelt_items: 20, notification_events: 0, more: true });
+    // The 20 oldest (n = 6..25, n minutes before the 120-day mark) went first.
+    expect(await count(`headline_generated in ('old signal 1', 'old signal 5')`)).toBe(2);
+    expect(await count(`headline_generated in ('old signal 6', 'old signal 25')`)).toBe(0);
+    expect(await applyRetention(env(), options)).toEqual({ gdelt_items: 5, notification_events: 0, more: false });
+    expect(await count(`item_type = 'gdelt_link'`)).toBe(3);
+    expect(await count(`headline_generated = 'old macro item'`)).toBe(1);
+  });
+
   it("BEA: stores Table 1.1.1 growth rates as published, and skips explicitly without a key", async () => {
     await expect(handleIngestJob(macro("BEA"), env())).resolves.toEqual([expect.objectContaining({ status: "skipped" })]);
 
@@ -244,21 +297,23 @@ describe("ingestion against real Postgres", () => {
 
   it("ECB: applies official revisions, keeps the previous value in the revision log, and recomputes derived YoY", async () => {
     const csv = (overrides: Record<string, string> = {}) => {
-      const lines = ["KEY,FREQ,REF_AREA,ADJUSTMENT,ICP_ITEM,STS_INSTITUTION,ICP_SUFFIX,TIME_PERIOD,OBS_VALUE"];
+      const lines = ["KEY,FREQ,REF_AREA,ADJUSTMENT,ICP_ITEM,DATA_PROVIDER,ICP_SUFFIX,TIME_PERIOD,OBS_VALUE"];
       for (let month = 1; month <= 12; month += 1) {
         for (const year of [2025, 2026]) {
           const period = `${year}-${String(month).padStart(2, "0")}`;
           if (year === 2026 && month > 9) {
             continue;
           }
-          lines.push(`ICP.M.U2,M,U2,N,000000,4,INX,${period},${overrides[period] ?? (year === 2025 ? "120.00" : "123.00")}`);
+          lines.push(`HICP.M.U2.N.000000.4D0.INX,M,U2,N,000000,4D0,INX,${period},${overrides[period] ?? (year === 2025 ? "120.00" : "123.00")}`);
         }
       }
       return lines.join("\n");
     };
 
-    mockUpstream({ "https://data-api.ecb.europa.eu/": () => new Response(csv()) });
+    const ecbSpy = mockUpstream({ "https://data-api.ecb.europa.eu/": () => new Response(csv()) });
     await handleIngestJob(macro("ECB"), env());
+    // The ICP dataflow series (2015 = 100) ends in 2025-12; 2026 data is in the HICP dataflow (2025 = 100).
+    expect(String(ecbSpy.mock.calls[0]![0])).toContain("/service/data/HICP/M.U2.N.000000.4D0.INX?");
     expect((await observations("EU_HICP_RAW")).find((row) => row.obs_date === "2026-09-01")?.value_raw).toBe("123.00");
     expect((await observations("EU_HICP_YOY")).find((row) => row.obs_date === "2026-09-01")?.value_num).toBe(2.5);
 

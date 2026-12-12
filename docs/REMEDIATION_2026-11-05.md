@@ -43,6 +43,14 @@ Reading the public production API (old build) confirmed several findings and rev
 - Read-only preflight queries (`supabase/preflight/`) report which of `0001`–`0004` are applied and how many rows each step of `0005`–`0007` will delete or change; `test/db/preflight.db.test.ts` builds a production-like database (`0001`–`0004`, former seed, real rows, duplicates, orphans) and asserts every prediction equals the migrations' actual effect.
 - The earlier deployment note "enable Supabase CAPTCHA" was wrong: the web app has no CAPTCHA widget, so enabling it would reject every sign-in. Corrected in README and HANDOFF.
 
+## Addendum (2026-12-12): production incident after the deploy, and follow-ups
+
+- **Database saturation (12-11 18:00 – 12-12 09:06 UTC).** After `0005` rewrote ~361k `content_items` rows, the previous worker's upserts (`coalesce(meta->>'dedupe_key', '') = $1`, no index) scanned the bloated table on every poll and held the Free-plan database's connections and IO; ingestion stopped and reads took tens of seconds. Disk (1.9 of 8 GB) and read-only mode were not involved. It recovered once the new worker (index-based upserts) replaced the old one.
+- **Queue starvation (fixed in #2).** With GDELT throttling, one GDELT job took ~9.5 minutes and batches of 10 ingest messages hit the 15-minute wall-time limit, so SEC and macro jobs never finished. `max_batch_size = 1`, stale SEC/GDELT messages (> 10 min) are acknowledged without running, and GDELT runs stop at the first throttle response and within 4 minutes.
+- **Retries that cannot help (this change).** Failed SEC/GDELT jobs are no longer retried (the next scheduled run covers them) and neither are non-transient upstream failures such as the BLS daily quota (`REQUEST_NOT_PROCESSED`), which retries had exhausted.
+- **ECB HICP (this change).** `ICP/M.U2.N.000000.4.INX` (2015 = 100) ends in 2025-12; from 2026 Eurostat's HICP is in the ECB `HICP` dataflow with 2025 = 100 (`HICP/M.U2.N.000000.4D0.INX`, confirmed against the ECB Data Portal). The ingest now uses it; the stored raw values are rebased and each change is logged in `series_observation_revisions`.
+- **Retention (this change).** The daily job deletes in batches of 2,000, oldest first, at most 20,000 rows per run, so the first runs work off the backlog over several days instead of one long delete.
+
 ## P1 — security and compliance
 
 | Finding | Fix |
