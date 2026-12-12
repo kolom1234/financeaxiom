@@ -35,10 +35,21 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
+export interface UpstreamOptions {
+  /** Total attempts including the first (default 3). */
+  attempts?: number;
+}
+
 /** Fetches a URL with timeout and bounded exponential-backoff retries on 408/429/5xx/network errors. */
-export async function fetchUpstream(url: string, init: RequestInit = {}, label = "upstream"): Promise<Response> {
+export async function fetchUpstream(
+  url: string,
+  init: RequestInit = {},
+  label = "upstream",
+  options: UpstreamOptions = {}
+): Promise<Response> {
+  const maxAttempts = Math.max(1, options.attempts ?? UPSTREAM_MAX_ATTEMPTS);
   let lastError: unknown;
-  for (let attempt = 1; attempt <= UPSTREAM_MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const response = await fetchWithTimeout(url, init);
       if (response.ok) {
@@ -55,15 +66,20 @@ export async function fetchUpstream(url: string, init: RequestInit = {}, label =
       }
       lastError = error instanceof UpstreamError ? error : new UpstreamError(`${label}: ${String((error as Error)?.message ?? error)}`, true);
     }
-    if (attempt < UPSTREAM_MAX_ATTEMPTS) {
+    if (attempt < maxAttempts) {
       await sleep(UPSTREAM_RETRY_BASE_MS * 2 ** (attempt - 1));
     }
   }
   throw lastError instanceof Error ? lastError : new UpstreamError(`${label}: request failed`, true);
 }
 
-export async function fetchText(url: string, init: RequestInit = {}, label = "upstream"): Promise<string> {
-  const response = await fetchUpstream(url, init, label);
+export async function fetchText(
+  url: string,
+  init: RequestInit = {},
+  label = "upstream",
+  options: UpstreamOptions = {}
+): Promise<string> {
+  const response = await fetchUpstream(url, init, label, options);
   return response.text();
 }
 
@@ -72,8 +88,13 @@ export async function fetchText(url: string, init: RequestInit = {}, label = "up
  * "Please limit requests..." throttle notice) is an UpstreamError; it is
  * retryable when it looks like throttling.
  */
-export async function fetchJson<T>(url: string, init: RequestInit = {}, label = "upstream"): Promise<T> {
-  const text = await fetchText(url, init, label);
+export async function fetchJson<T>(
+  url: string,
+  init: RequestInit = {},
+  label = "upstream",
+  options: UpstreamOptions = {}
+): Promise<T> {
+  const text = await fetchText(url, init, label, options);
   try {
     return JSON.parse(text) as T;
   } catch {

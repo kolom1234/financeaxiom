@@ -40,6 +40,9 @@ binding = "PUSH_QUEUE"
 # after max_retries, moved to a dead-letter queue instead of being dropped silently.
 [[queues.consumers]]
 queue = "ofp-ingest"
+# One job per invocation: each gets its own wall-time budget, and a slow upstream
+# (e.g. GDELT throttling) cannot hold SEC and macro jobs in the same batch.
+max_batch_size = 1
 max_retries = 5
 dead_letter_queue = "ofp-ingest-dlq"
 
