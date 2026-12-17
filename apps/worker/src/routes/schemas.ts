@@ -17,7 +17,8 @@ export const seriesIdOrCode = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}
 /** SEC accession number, e.g. 0001045810-26-000010. */
 export const secAccession = z.string().regex(/^\d{10}-\d{2}-\d{6}$/, "invalid SEC accession number");
 
-export const uuid = z.string().uuid();
+/** Any 8-4-4-4-12 hex id, as zod 3's `uuid()` accepted (zod 4's `uuid()` also checks RFC version and variant bits). */
+export const uuid = z.guid();
 
 export function parsePathParam<S extends z.ZodTypeAny>(schema: S, value: string): z.infer<S> | null {
   const result = schema.safeParse(value);
