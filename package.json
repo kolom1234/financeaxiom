@@ -35,6 +35,7 @@
     "eslint": "^10.0.0",
     "pg-types": "^2.2.0",
     "playwright": "^1.52.0",
+    "supabase": "2.122.1",
     "tsx": "^4.20.5",
     "typescript": "^5.8.2",
     "vitest": "^4.0.18"

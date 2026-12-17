@@ -1,6 +1,6 @@
 # Open Finance Pulse Handoff
 
-Last updated: 2026-12-17. Section 0 is the current state and how to continue work on a local
+Last updated: 2026-12-18. Section 0 is the current state and how to continue work on a local
 machine. Everything from section 1 on is history (2026-02 and 2026-11) and may be outdated.
 Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident) and
 `docs/DEPLOY_RUNBOOK_2026-12.md` (deploy, backup, rollback).
@@ -27,14 +27,25 @@ variables with `[vars]` from `wrangler.toml` (no `keep_vars`), but never deletes
 
 ### Working locally
 
-Prerequisites: Node 22, `npm ci` at the repo root, Docker Desktop (Supabase CLI dumps and
-`scripts/db/deploy-db.mjs`), and logins:
+Prerequisites: Node 22, `npm ci` at the repo root, Docker Desktop running (Supabase CLI dumps and
+`scripts/db/deploy-db.mjs`; it is not needed for tests), and logins:
 
 ```bash
 npx wrangler login
 npx supabase login
 npx supabase link --project-ref mxqjokqvmprlmbnlwfcb
 ```
+
+- **Supabase CLI is pinned** to 2.122.1 in the root `devDependencies` (the version the 2026-12
+  deploy was verified with), so `npx supabase` and `npm run db:migrate` use it. Do not run
+  `npx supabase@latest`: CLI 3.x refuses `supabase/config.toml` (`inbucket ... is no longer
+  supported`).
+- **Cloudflare account**: production is account `46ad446fad0047cd4a3b04de2834cad1`. If your
+  credentials reach more than one account, wrangler stops with "Please set the appropriate
+  `account_id`"; set it once (PowerShell, then reopen the terminal):
+  `[Environment]::SetEnvironmentVariable('CLOUDFLARE_ACCOUNT_ID','46ad446fad0047cd4a3b04de2834cad1','User')`.
+- A `CLOUDFLARE_API_TOKEN` environment variable takes precedence over `wrangler login`; check
+  with `npx wrangler whoami`.
 
 Checks (the same as CI):
 
@@ -85,7 +96,9 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
 - **Cloud session credentials**: the cloud environment "financeaxiom" stores a Cloudflare API
   token and a Supabase personal access token as network secrets. Remove them from that
   environment and revoke them (Cloudflare > My Profile > API Tokens; Supabase > Account >
-  Access Tokens) when cloud sessions no longer need them.
+  Access Tokens) when cloud sessions no longer need them. Before revoking the Cloudflare token,
+  make sure it is not also the local `CLOUDFLARE_API_TOKEN`; the local Supabase CLI uses its own
+  token from `supabase login`.
 
 ## 1) Purpose
 
