@@ -1,16 +1,91 @@
 # Open Finance Pulse Handoff
 
-Last updated: 2026-11-05 — full review and remediation, see `docs/REMEDIATION_2026-11-05.md`
-(sections below dated 2026-02-17 are kept for history; file/line references in them predate the
-2026-11-05 refactor, e.g. `ingest/live.ts` was split into `ingest/sources/*`).
+Last updated: 2026-12-17. Section 0 is the current state and how to continue work on a local
+machine. Everything from section 1 on is history (2026-02 and 2026-11) and may be outdated.
+Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident) and
+`docs/DEPLOY_RUNBOOK_2026-12.md` (deploy, backup, rollback).
 
-## 0) 2026-11-05 deployment checklist
+## 0) Current state (2026-12-17)
 
-1. Run the read-only checks in `supabase/preflight/` (applied migrations, CLI history, rows `0005`–`0007` will delete/change), then apply `0005`–`0007` (`npm run db:migrate`) before deploying the worker. Removed/changed rows (including orphaned user rows removed by `0005`) are archived in the `ofp_archive` schema.
-2. Set worker secrets: `PUSH_DATA_ENC_KEY` (only if absent; never overwrite it), `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT` (`npm run gen:vapid-keys`; all as secrets, because `wrangler deploy` replaces dashboard variables with `wrangler.toml [vars]`) + optional `SUPABASE_SERVICE_ROLE_KEY`, `BLS_API_KEY`, `BEA_API_KEY`.
-3. Ensure dead-letter queues `ofp-ingest-dlq` and `ofp-push-dlq` exist.
-4. Review Auth rate limits in Supabase. Do not enable CAPTCHA until the web app renders a CAPTCHA widget (the gateway already forwards `captcha_token`).
-5. Deploy Pages first, then the worker (the new web bundle normalizes the previous API's payloads — e2e "new web works against the previous API's payloads"; the old bundle crashes on the new `yoy: null` indicator field). The previous worker keeps working on the migrated database in between (`dedupe_key` trigger; SEC items it re-dates are corrected by the new worker's next SEC run; derived values it recomputes with its old method are replaced on the new worker's first run). Then run `npm run test:release-gate` and the smoke checks in README §10.3.
+### Production map
+
+| Part | Where | State |
+|---|---|---|
+| DNS | Cloudflare zone `financeaxiom.com` | `financeaxiom.com` and `www` CNAME to `open-finance-pulse.pages.dev`; `api` CNAME to the apex; all proxied |
+| Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `92d5dbc7` = `main` `87a316d`; domains `financeaxiom.com`, `www.financeaxiom.com` |
+| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `d4680209` = `main` `87a316d`; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
+| Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`), `ofp-push` (3 retries, DLQ `ofp-push-dlq`) | |
+| Crons | `*/2` SEC; `*/5` GDELT + push fan-out; `0 */3` macro (BLS, ECB, EIA, FRB, BEA, Eurostat, OECD, World Bank); `17 4 * * *` retention | |
+| DB + Auth | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0007` applied (CLI history); removed/changed rows in schema `ofp_archive` |
+| Auth settings | Supabase Auth | `disable_signup = true` (registration closed; `/api/auth/signup` answers 410), Site URL `https://financeaxiom.com`, redirect allow list empty, 3 users (none active since 2026-02) |
+
+Worker secrets (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`, `EVENT_HUB_INTERNAL_TOKEN`,
+`PUSH_DATA_ENC_KEY` (never overwrite: stored push subscriptions are encrypted with it),
+`SEC_USER_AGENT`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `VAPID_PRIVATE_KEY`,
+`VAPID_PUBLIC_KEY`, `VAPID_SUBJECT`. Keep them as secrets: `wrangler deploy` replaces dashboard
+variables with `[vars]` from `wrangler.toml` (no `keep_vars`), but never deletes secrets.
+
+### Working locally
+
+Prerequisites: Node 22, `npm ci` at the repo root, Docker Desktop (Supabase CLI dumps and
+`scripts/db/deploy-db.mjs`), and logins:
+
+```bash
+npx wrangler login
+npx supabase login
+npx supabase link --project-ref mxqjokqvmprlmbnlwfcb
+```
+
+Checks (the same as CI):
+
+```bash
+npm test
+npm run typecheck
+npm run lint
+npm run test:release-gate
+npm run -w apps/web test:e2e
+```
+
+Deploy from an up-to-date `main` only (deploys are manual):
+
+```bash
+# Worker
+npx wrangler deploy --config apps/worker/wrangler.toml
+# Web: apps/web/.env.production.local needs VITE_SUPABASE_URL=https://mxqjokqvmprlmbnlwfcb.supabase.co,
+# VITE_SUPABASE_ANON_KEY=<publishable key: Supabase > Project Settings > API Keys>,
+# VITE_API_BASE_URL=https://api.financeaxiom.com, VITE_AUTH_DIRECT_FALLBACK=0, VITE_TOKEN_DEBUG_TOOLS=0
+npm run -w apps/web build
+npx wrangler pages deploy apps/web/dist --project-name open-finance-pulse --branch main --commit-hash "$(git rev-parse HEAD)"
+# Database migrations: back up first (docs/DEPLOY_RUNBOOK_2026-12.md)
+node scripts/db/deploy-db.mjs backup
+npx supabase db push
+node scripts/db/deploy-db.mjs verify
+```
+
+Order when the API payload changes: migrations, then Pages, then the worker. Logs:
+`npx wrangler tail open-finance-pulse-worker` or the dashboard (Workers Logs are enabled; events
+such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
+
+### Ongoing and open items
+
+- **Retention** runs daily at 04:17 UTC: at most 20,000 expired GDELT items per run, oldest
+  first; the backlog (about 280k items older than 90 days on 2026-12-17) is cleared around
+  2026-12-31. To pause it, set the secret `GDELT_RETENTION_DAYS` to a large value (e.g. `36500`).
+- **GDELT is not ingesting** since 2026-12-11: the DOC API times out (or answers 429) for shared
+  cloud egress IPs, so runs record nothing (no fabricated items). Decide whether to drop the
+  News Index or rebuild it on GDELT's raw files.
+- **Supabase Free plan**: no automatic backups; a heavy migration saturated it on 2026-12-11.
+  Take a manual backup before risky changes.
+- **No alerting**: nothing notifies on failures; check the dashboard or logs.
+- **Unverified account** created 2026-12-10 (never confirmed or used): delete it in Supabase >
+  Authentication > Users if it is not yours.
+- **Cloudflare-only option** (D1 + own auth instead of Supabase) was analysed but not started:
+  the data layer (`services/postgres.ts`, `services/ingestDb.ts`, migrations, PGlite tests) and
+  the auth gateway would have to be rewritten; email delivery needs a provider.
+- **Cloud session credentials**: the cloud environment "financeaxiom" stores a Cloudflare API
+  token and a Supabase personal access token as network secrets. Remove them from that
+  environment and revoke them (Cloudflare > My Profile > API Tokens; Supabase > Account >
+  Access Tokens) when cloud sessions no longer need them.
 
 ## 1) Purpose
 
