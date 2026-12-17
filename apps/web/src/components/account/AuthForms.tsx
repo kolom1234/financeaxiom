@@ -36,57 +36,8 @@ export function LoginForm(props: CredentialsProps): JSX.Element {
           <button type="submit" className="btn btn-primary" disabled={props.busy}>
             {props.busy ? "Logging in..." : "Login"}
           </button>
-          <button type="button" className="btn btn-ghost" onClick={() => props.onNavigate("/signup")} disabled={props.busy}>
-            Create account
-          </button>
           <button type="button" className="btn btn-ghost" onClick={() => props.onNavigate("/forgot-password")} disabled={props.busy}>
             Forgot password
-          </button>
-        </div>
-      </form>
-    </section>
-  );
-}
-
-export function SignupForm(
-  props: CredentialsProps & { passwordConfirm: string; onPasswordConfirmChange: (value: string) => void }
-): JSX.Element {
-  return (
-    <section className="glass-panel card-stack auth-form">
-      <h2>Sign up</h2>
-      {props.lockMessage ? <p className="muted-copy">{props.lockMessage}</p> : null}
-      <form onSubmit={props.onSubmit} className="card-stack">
-        <label>
-          Email
-          <input type="email" autoComplete="email" value={props.email} onChange={(event) => props.onEmailChange(event.target.value)} disabled={props.busy} />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={props.password}
-            onChange={(event) => props.onPasswordChange(event.target.value)}
-            disabled={props.busy}
-          />
-        </label>
-        <PasswordHint password={props.password} label="Password strength" />
-        <label>
-          Confirm Password
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={props.passwordConfirm}
-            onChange={(event) => props.onPasswordConfirmChange(event.target.value)}
-            disabled={props.busy}
-          />
-        </label>
-        <div className="row-actions">
-          <button type="submit" className="btn btn-primary" disabled={props.busy}>
-            {props.busy ? "Creating account..." : "Create account"}
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => props.onNavigate("/login")} disabled={props.busy}>
-            Already have an account?
           </button>
         </div>
       </form>

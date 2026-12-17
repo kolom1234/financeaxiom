@@ -172,7 +172,7 @@ describe("worker API routes", () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(timeoutErr);
 
     const response = await worker.fetch(
-      new Request("http://localhost/api/auth/signup", {
+      new Request("http://localhost/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: "user@example.com", password: "password123" })
@@ -215,47 +215,7 @@ describe("worker API routes", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("supports signup success path and forwards normalized email + redirect", async () => {
-    const env = createMockEnv({
-      SUPABASE_URL: TEST_SUPABASE_URL,
-      SUPABASE_ANON_KEY: TEST_SUPABASE_ANON_KEY,
-      AUTH_ALLOWED_REDIRECT_ORIGINS: "https://financeaxiom.com"
-    });
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(200, {
-        access_token: "signup-access",
-        refresh_token: "signup-refresh"
-      })
-    );
-
-    const response = await worker.fetch(
-      new Request("http://localhost/api/auth/signup", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          email: "USER@Example.Com",
-          password: "newPassword123",
-          redirect_to: "https://financeaxiom.com/alerts"
-        })
-      }),
-      env
-    );
-    const payload = await responseJson(response);
-
-    expect(response.status).toBe(200);
-    expect(payload.ok).toBe(true);
-    expect(payload.data.access_token).toBe("signup-access");
-    expect(fetchSpy).toHaveBeenCalledOnce();
-    const requestUrl = fetchSpy.mock.calls[0]?.[0] as string;
-    expect(requestUrl).toBe(`${TEST_SUPABASE_URL}/auth/v1/signup?redirect_to=https%3A%2F%2Ffinanceaxiom.com%2Falerts`);
-    const requestInit = fetchSpy.mock.calls[0]?.[1] as RequestInit;
-    expect(JSON.parse(String(requestInit.body))).toEqual({
-      email: "user@example.com",
-      password: "newPassword123"
-    });
-  });
-
-  it("rejects signup redirect when origin is not allowlisted", async () => {
+  it("signup is closed: answers 410 without calling Supabase", async () => {
     const env = createMockEnv({
       SUPABASE_URL: TEST_SUPABASE_URL,
       SUPABASE_ANON_KEY: TEST_SUPABASE_ANON_KEY,
@@ -266,12 +226,32 @@ describe("worker API routes", () => {
     const response = await worker.fetch(
       new Request("http://localhost/api/auth/signup", {
         method: "POST",
+        headers: { "content-type": "application/json", origin: "https://financeaxiom.com" },
+        body: JSON.stringify({ email: "user@example.com", password: "newPassword123!" })
+      }),
+      env
+    );
+    const payload = await responseJson(response);
+
+    expect(response.status).toBe(410);
+    expect(payload.ok).toBe(false);
+    expect(payload.error.message).toBe("New account registration is closed.");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("rejects a password-reset redirect whose origin is not allowlisted", async () => {
+    const env = createMockEnv({
+      SUPABASE_URL: TEST_SUPABASE_URL,
+      SUPABASE_ANON_KEY: TEST_SUPABASE_ANON_KEY,
+      AUTH_ALLOWED_REDIRECT_ORIGINS: "https://financeaxiom.com"
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const response = await worker.fetch(
+      new Request("http://localhost/api/auth/password-reset", {
+        method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          email: "user@example.com",
-          password: "newPassword123",
-          redirect_to: "https://evil.example/phish"
-        })
+        body: JSON.stringify({ email: "user@example.com", redirect_to: "https://evil.example/phish" })
       }),
       env
     );

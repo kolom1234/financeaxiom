@@ -66,31 +66,23 @@ test("alerts login flow reports authentication failure from gateway", async ({ p
   await expect(page.getByRole("status")).toContainText("Login failed: Invalid credentials.");
 });
 
-test("alerts signup flow reports registration failure from gateway", async ({ page }) => {
+test("registration is closed: no sign-up entry points, and /signup leads to login", async ({ page }) => {
+  let signupCalls = 0;
   await page.route("**/api/auth/signup", async (route) => {
-    await route.fulfill({
-      status: 409,
-      contentType: "application/json",
-      body: JSON.stringify({
-        ok: false,
-        error: {
-          message: "email already exists"
-        }
-      })
-    });
+    signupCalls += 1;
+    await route.abort();
   });
 
   await page.goto("/signup");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.locator("section.card-stack:has-text(\"Sign in\")")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign up" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /create account/i })).toHaveCount(0);
 
-  const signUpSection = page.locator("section.card-stack:has-text(\"Sign up\")");
-  await signUpSection.getByLabel("Email").fill("existing-user@example.com");
-  const passwordInputs = signUpSection.locator("input[type=\"password\"]");
-  await passwordInputs.nth(0).fill("StrongPassw0rd!");
-  await passwordInputs.nth(1).fill("StrongPassw0rd!");
-  await signUpSection.getByRole("button", { name: "Create account" }).click();
-
-  await expect(signUpSection.getByText(/Sign up failed:/)).toBeVisible();
-  await expect(signUpSection.getByText("Sign up failed: email already exists")).toBeVisible();
+  await page.goto("/alerts");
+  await expect(page.getByText("New account registration is closed.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /create account/i })).toHaveCount(0);
+  expect(signupCalls).toBe(0);
 });
 
 test("alerts password reset flow reports success", async ({ page }) => {

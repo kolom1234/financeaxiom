@@ -235,52 +235,6 @@ export async function loginViaGateway(
   };
 }
 
-export async function signupViaGateway(
-  supabase: SupabaseClient | null,
-  email: string,
-  password: string,
-  redirectTo: string | undefined,
-  directSignup: () => Promise<DirectResponse>
-): Promise<AuthGatewayResult> {
-  const gatewayResult = await callAuthGateway("auth/signup", {
-    email,
-    password,
-    ...(redirectTo ? { redirect_to: redirectTo } : {})
-  });
-  if (gatewayResult.ok && gatewayResult.status >= 200 && gatewayResult.status < 300 && gatewayResult.data) {
-    const tokens = extractToken(gatewayResult.data);
-    if (tokens.accessToken && tokens.refreshToken) {
-      const applied = await applyGatewaySession(supabase, gatewayResult.data);
-      if (applied.ok) {
-        return gatewayResult;
-      }
-
-      gatewayResult.ok = false;
-      gatewayResult.status = 502;
-      gatewayResult.message = applied.message;
-      gatewayResult.networkError = false;
-      return gatewayResult;
-    }
-  }
-
-  if (!gatewayResult.networkError && !gatewayResult.ok && gatewayResult.status < 500) {
-    return gatewayResult;
-  }
-
-  if (!AUTH_DIRECT_FALLBACK_ENABLED) {
-    return gatewayResult;
-  }
-
-  const direct = await directSignup();
-  return {
-    ok: !direct.error,
-    status: direct.error ? 500 : 200,
-    data: direct.data ? mapDirectSessionPayload(direct.data as DirectSessionResponse["data"]) : null,
-    message: direct.error?.message ?? null,
-    networkError: false
-  };
-}
-
 export async function passwordResetViaGateway(
   email: string,
   redirectTo: string,

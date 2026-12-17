@@ -1,4 +1,4 @@
-import { NavLink, Route, Routes } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { HomePage } from "./routes/HomePage";
 import { EntityPage } from "./routes/EntityPage";
 import { IndicatorPage } from "./routes/IndicatorPage";
@@ -30,9 +30,6 @@ export default function App(): JSX.Element {
           <NavLink to="/login" className="nav-link">
             Login
           </NavLink>
-          <NavLink to="/signup" className="nav-link">
-            Sign up
-          </NavLink>
           <NavLink to="/legal" className="nav-link">
             Legal
           </NavLink>
@@ -54,7 +51,8 @@ export default function App(): JSX.Element {
           <Route path="/f/:accession" element={<FilingPage />} />
           <Route path="/alerts" element={<AlertsPage view="alerts" />} />
           <Route path="/login" element={<AlertsPage view="login" />} />
-          <Route path="/signup" element={<AlertsPage view="signup" />} />
+          {/* New registrations are closed; keep old links working. */}
+          <Route path="/signup" element={<Navigate to="/login" replace />} />
           <Route path="/forgot-password" element={<AlertsPage view="reset" />} />
           <Route path="/legal" element={<LegalPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />

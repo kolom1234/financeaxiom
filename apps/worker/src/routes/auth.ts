@@ -29,11 +29,10 @@ const AUTH_CIRCUIT_STATE_TTL_SECONDS = 120;
 /** How long an isolate trusts its last read of the shared circuit state. */
 const AUTH_CIRCUIT_LOCAL_TTL_MS = 2_000;
 
-type SupabaseAuthAction = "login" | "signup" | "password_reset" | "password_change" | "logout";
+type SupabaseAuthAction = "login" | "password_reset" | "password_change" | "logout";
 
 const AUTH_RATE_LIMITS: Record<SupabaseAuthAction, RateLimitConfig> = {
   login: { limit: 30, windowMs: 60 * 1000 },
-  signup: { limit: 15, windowMs: 60 * 1000 },
   password_reset: { limit: 10, windowMs: 60 * 1000 },
   password_change: { limit: 20, windowMs: 60 * 1000 },
   logout: { limit: 120, windowMs: 60 * 1000 }
@@ -42,7 +41,6 @@ const AUTH_RATE_LIMITS: Record<SupabaseAuthAction, RateLimitConfig> = {
 /** Only idempotent-safe actions are retried on 5xx/network errors. */
 const AUTH_UPSTREAM_RETRIES: Record<SupabaseAuthAction, number> = {
   login: 0,
-  signup: 0,
   password_reset: 1,
   password_change: 0,
   logout: 1
@@ -69,7 +67,6 @@ const captchaToken = z.string().min(1).max(4096).optional();
 const redirectTo = z.string().max(2048).optional();
 
 const LoginSchema = z.object({ email, password: existingPassword, captcha_token: captchaToken });
-const SignupSchema = z.object({ email, password: newPassword, redirect_to: redirectTo, captcha_token: captchaToken });
 const ResetSchema = z.object({ email, redirect_to: redirectTo, captcha_token: captchaToken });
 const ChangeSchema = z
   .object({
@@ -433,23 +430,11 @@ export async function handleAuthLogin(request: Request, env: Env): Promise<Respo
   return okJson(request, env, withTopLevelTokens(result.body));
 }
 
-export async function handleAuthSignup(request: Request, env: Env): Promise<Response> {
-  const body = await readValidatedBody(request, SignupSchema, AUTH_MAX_BODY_BYTES);
-  const redirect = validatedRedirect(body.redirect_to, env);
-  await enforceRateLimit(request, env, "signup", body.email);
-  const result = await callSupabaseAuth(
-    env,
-    "signup",
-    "signup",
-    "POST",
-    { email: body.email, password: body.password, ...securityMeta(body.captcha_token) },
-    { query: redirect ? { redirect_to: redirect } : undefined }
-  );
-  if (!result.ok) {
-    throw upstreamError(result, "Sign up request failed.");
-  }
-  await recordServerAudit(env, userIdFrom(result.body), "signup", "success", "Account created via gateway.");
-  return okJson(request, env, withTopLevelTokens(result.body));
+/** New registrations are closed (Supabase Auth: disable_signup). Existing accounts keep working. */
+export const SIGNUP_CLOSED_MESSAGE = "New account registration is closed.";
+
+export async function handleAuthSignup(): Promise<Response> {
+  throw new HttpError(410, SIGNUP_CLOSED_MESSAGE);
 }
 
 export async function handleAuthPasswordReset(request: Request, env: Env): Promise<Response> {

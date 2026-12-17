@@ -189,7 +189,7 @@ async function routeApi(request: Request, env: Env, ctx: ExecutionContextLike | 
       case "/api/auth/login":
         return handleAuthLogin(request, env);
       case "/api/auth/signup":
-        return handleAuthSignup(request, env);
+        return handleAuthSignup();
       case "/api/auth/password-reset":
         return handleAuthPasswordReset(request, env);
       case "/api/auth/password-change":
