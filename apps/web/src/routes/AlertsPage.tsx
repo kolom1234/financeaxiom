@@ -2,7 +2,7 @@ import type { Session } from "@supabase/supabase-js";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AuditPanel } from "../components/account/AuditPanel";
-import { ChangePasswordForm, LoginForm, ResetForm, SignupForm } from "../components/account/AuthForms";
+import { ChangePasswordForm, LoginForm, ResetForm } from "../components/account/AuthForms";
 import { DangerZone } from "../components/account/DangerZone";
 import { PushPanel } from "../components/account/PushPanel";
 import { RulesPanel, type NewRuleInput } from "../components/account/RulesPanel";
@@ -22,8 +22,7 @@ import {
   loginViaGateway,
   logoutViaGateway,
   passwordChangeViaGateway,
-  passwordResetViaGateway,
-  signupViaGateway
+  passwordResetViaGateway
 } from "../lib/authGateway";
 import { clearAuthFailures, formatLockoutSeconds, lockoutRemainingMs, normalizeEmailAddress, recordAuthFailure } from "../lib/authLockout";
 import { checkPasswordStrength } from "../lib/passwordPolicy";
@@ -35,8 +34,8 @@ interface AuthFeedbackState {
   tone: FeedbackTone;
   message: string;
 }
-type BusyAction = "login" | "signup" | "reset" | "password_change" | "rules" | "push" | "delete" | null;
-type AlertsView = "alerts" | "login" | "signup" | "reset";
+type BusyAction = "login" | "reset" | "password_change" | "rules" | "push" | "delete" | null;
+type AlertsView = "alerts" | "login" | "reset";
 
 const LOCAL_AUDIT_KEY = "ofp_account_audit_v2";
 const AUDIT_LIMIT = 20;
@@ -91,7 +90,6 @@ export function AlertsPage({ view = "alerts" }: { view?: AlertsView }): JSX.Elem
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [passwordConfirm, setPasswordConfirm] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
   const [token, setToken] = useState("");
@@ -107,7 +105,7 @@ export function AlertsPage({ view = "alerts" }: { view?: AlertsView }): JSX.Elem
   const lockMessage = lockMs > 0 ? `Too many failed attempts. Retry in ${formatLockoutSeconds(lockMs)}.` : "";
   const isAuthPage = view !== "alerts";
   const pageTitle =
-    view === "login" ? "Login" : view === "signup" ? "Create Account" : view === "reset" ? "Forgot Password" : "Account & Alerts";
+    view === "login" ? "Login" : view === "reset" ? "Forgot Password" : "Account & Alerts";
 
   const setFeedback = (tone: FeedbackTone, message: string): void => {
     setFeedbackState({ tone, message });
@@ -253,55 +251,6 @@ export function AlertsPage({ view = "alerts" }: { view?: AlertsView }): JSX.Elem
       const failures = recordAuthFailure(normalized);
       recordLocal("login", "failure", `login_failure_${failures}`);
       setFeedback("error", `Login failed: ${result.message ?? "unknown error"}`);
-    }
-    setBusy(null);
-  };
-
-  const signup = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    setFeedbackState(null);
-    const normalized = validEmail(email);
-    if (!supabase) {
-      setFeedback("error", "Supabase env is not configured.");
-      return;
-    }
-    if (!normalized) {
-      setFeedback("error", "Sign up failed: enter a valid email.");
-      return;
-    }
-    if (!ensureNotLocked(normalized)) {
-      return;
-    }
-    const strength = checkPasswordStrength(password);
-    if (!strength.ok) {
-      setFeedback("error", `Sign up failed: ${strength.reason}`);
-      return;
-    }
-    if (password !== passwordConfirm) {
-      setFeedback("error", "Sign up failed: Passwords do not match.");
-      return;
-    }
-    setBusy("signup");
-    const redirectTo = `${window.location.origin}/alerts`;
-    const result = await signupViaGateway(supabase, normalized, password, redirectTo, async () => {
-      const direct = await supabase.auth.signUp({ email: normalized, password, options: { emailRedirectTo: redirectTo } });
-      return { data: direct.data ? (direct.data as Record<string, unknown>) : null, error: direct.error ? { message: direct.error.message } : undefined };
-    });
-    if (!result.ok) {
-      recordAuthFailure(normalized);
-      setFeedback("error", `Sign up failed: ${result.message ?? "unknown error"}`);
-      setBusy(null);
-      return;
-    }
-    clearAuthFailures(normalized);
-    const tokens = result.data ? extractAuthTokenFromGateway(result.data) : {};
-    if (tokens.accessToken) {
-      setToken(tokens.accessToken);
-      await syncAudit(tokens.accessToken);
-      setFeedback("success", "Account created and logged in.");
-      goToAlerts("Account created successfully. You are now logged in.");
-    } else {
-      setFeedback("success", "Verification email sent. Open your inbox and click the link to finish sign up.");
     }
     setBusy(null);
   };
@@ -505,12 +454,10 @@ export function AlertsPage({ view = "alerts" }: { view?: AlertsView }): JSX.Elem
         <section className="glass-panel card-stack auth-form">
           <h2>Sign in required</h2>
           <p className="muted-copy">Login first to manage alerts, account activity, and password settings.</p>
+          <p className="muted-copy">New account registration is closed.</p>
           <div className="row-actions">
             <button type="button" className="btn btn-primary" onClick={() => navigate("/login")}>
               Go to Login
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => navigate("/signup")}>
-              Create Account
             </button>
             <button type="button" className="btn btn-ghost" onClick={() => navigate("/forgot-password")}>
               Forgot Password
@@ -520,15 +467,6 @@ export function AlertsPage({ view = "alerts" }: { view?: AlertsView }): JSX.Elem
       ) : null}
 
       {view === "login" ? <LoginForm {...credentials} busy={busy === "login"} onSubmit={login} /> : null}
-      {view === "signup" ? (
-        <SignupForm
-          {...credentials}
-          busy={busy === "signup"}
-          passwordConfirm={passwordConfirm}
-          onPasswordConfirmChange={setPasswordConfirm}
-          onSubmit={signup}
-        />
-      ) : null}
       {view === "reset" ? (
         <ResetForm email={email} busy={busy === "reset"} onEmailChange={setEmail} onNavigate={credentials.onNavigate} onSubmit={sendPasswordReset} />
       ) : null}

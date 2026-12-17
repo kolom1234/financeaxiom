@@ -43,7 +43,7 @@
 - 다중 탭 마켓 피드 (`breaking`, `filings`, `macro`, `newsindex`)
 - 엔티티/시계열 상세 조회 API
 - SEC 공시 및 거시지표/파생지표 수집 파이프라인
-- Supabase Auth 연계 로그인/회원가입/비밀번호 재설정/변경
+- Supabase Auth 연계 로그인/비밀번호 재설정/변경. 신규 회원가입은 중단됨(Supabase `disable_signup`, `/api/auth/signup`은 410)
 - 알림 규칙 및 푸시 구독 관리
 - 지역별 광고 동의 정책 + CMP 신호(TCF/GPP/USP) 연동
 - Legal/Privacy/Terms 화면 및 API 기반 법무 메타데이터 제공
@@ -167,7 +167,7 @@ graph TD
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | `POST` | `/api/auth/login` | 로그인 프록시 |
-| `POST` | `/api/auth/signup` | 회원가입 프록시(redirect allowlist 적용) |
+| `POST` | `/api/auth/signup` | 회원가입 중단: 항상 `410` |
 | `POST` | `/api/auth/password-reset` | 비밀번호 재설정 요청 |
 | `POST` | `/api/auth/password-change` | 비밀번호 변경 |
 | `POST` | `/api/auth/logout` | 로그아웃 |

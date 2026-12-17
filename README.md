@@ -43,7 +43,7 @@ The project emphasizes:
 - Multi-tab market feed (`breaking`, `filings`, `macro`, `newsindex`)
 - Entity and series drilldown APIs
 - SEC filing retrieval and macro/derived series ingestion
-- Auth flows (signup/login/reset/change/logout) through Supabase Auth gateway
+- Auth flows (login/reset/change/logout) through Supabase Auth gateway. New registrations are closed (Supabase `disable_signup`; `/api/auth/signup` answers 410)
 - Alert rules and push subscription management
 - Region-aware ad-consent enforcement with CMP signal bridging (`TCF/GPP/USP`)
 - Legal notice, privacy, and terms surfaces backed by API + docs
@@ -167,7 +167,7 @@ Status codes: `400` invalid input, `404` not found, `429` rate limited (`retry-a
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/api/auth/login` | Login proxy with guardrails |
-| `POST` | `/api/auth/signup` | Signup proxy with redirect validation |
+| `POST` | `/api/auth/signup` | Registration closed: always `410` |
 | `POST` | `/api/auth/password-reset` | Password reset request |
 | `POST` | `/api/auth/password-change` | Password change |
 | `POST` | `/api/auth/logout` | Logout |
