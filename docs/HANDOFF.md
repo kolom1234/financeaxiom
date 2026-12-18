@@ -1,19 +1,19 @@
 # Open Finance Pulse Handoff
 
-Last updated: 2026-12-18. Section 0 is the current state and how to continue work on a local
+Last updated: 2026-12-19. Section 0 is the current state and how to continue work on a local
 machine. Everything from section 1 on is history (2026-02 and 2026-11) and may be outdated.
 Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident) and
 `docs/DEPLOY_RUNBOOK_2026-12.md` (deploy, backup, rollback).
 
-## 0) Current state (2026-12-17)
+## 0) Current state (2026-12-19)
 
 ### Production map
 
 | Part | Where | State |
 |---|---|---|
 | DNS | Cloudflare zone `financeaxiom.com` | `financeaxiom.com` and `www` CNAME to `open-finance-pulse.pages.dev`; `api` CNAME to the apex; all proxied |
-| Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `92d5dbc7` = `main` `87a316d`; domains `financeaxiom.com`, `www.financeaxiom.com` |
-| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `d4680209` = `main` `87a316d`; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
+| Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `47f4fa8e` = `main` `e39116a` (previous `92d5dbc7`); domains `financeaxiom.com`, `www.financeaxiom.com` |
+| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `64b6750e` = `main` `e39116a` (previous `d4680209`); routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
 | Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`), `ofp-push` (3 retries, DLQ `ofp-push-dlq`) | |
 | Crons | `*/2` SEC; `*/5` GDELT + push fan-out; `0 */3` macro (BLS, ECB, EIA, FRB, BEA, Eurostat, OECD, World Bank); `17 4 * * *` retention | |
 | DB + Auth | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0007` applied (CLI history); removed/changed rows in schema `ofp_archive` |
@@ -62,7 +62,7 @@ Deploy from an up-to-date `main` only (deploys are manual):
 ```bash
 # Worker
 npx wrangler deploy --config apps/worker/wrangler.toml
-# Web: apps/web/.env.production.local needs VITE_SUPABASE_URL=https://mxqjokqvmprlmbnlwfcb.supabase.co,
+# Web: apps/web/.env.production.local (or .env.local) needs VITE_SUPABASE_URL=https://mxqjokqvmprlmbnlwfcb.supabase.co,
 # VITE_SUPABASE_ANON_KEY=<publishable key: Supabase > Project Settings > API Keys>,
 # VITE_API_BASE_URL=https://api.financeaxiom.com, VITE_AUTH_DIRECT_FALLBACK=0, VITE_TOKEN_DEBUG_TOOLS=0
 npm run -w apps/web build
