@@ -2,8 +2,6 @@ import { envelope } from "@ofp/shared";
 import type { z } from "zod";
 import type { Env } from "../types";
 
-const DEFAULT_JSON_BODY_MAX_BYTES = 16 * 1024;
-
 /** An error that maps directly to an HTTP response (message is safe to show). */
 export class HttpError extends Error {
   constructor(
@@ -13,13 +11,6 @@ export class HttpError extends Error {
   ) {
     super(message);
     this.name = "HttpError";
-  }
-}
-
-export class RequestBodyError extends HttpError {
-  constructor(status: number, message: string) {
-    super(status, message);
-    this.name = "RequestBodyError";
   }
 }
 
@@ -48,11 +39,6 @@ export function parseOriginList(raw: string | undefined): string[] {
     .split(",")
     .map((entry) => normalizeOrigin(entry))
     .filter((value): value is string => Boolean(value));
-}
-
-/** Normalised origin of an absolute URL, or null. */
-export function originOf(value: string): string | null {
-  return normalizeOrigin(value);
 }
 
 function applySecurityHeaders(headers: Headers): void {
@@ -94,14 +80,14 @@ export function corsHeaders(request: Request, env: Env): Headers {
   const origin = allowedOrigin(request, env);
   const headers = new Headers({
     "content-type": "application/json; charset=utf-8",
-    "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
-    "access-control-allow-headers": "content-type,authorization",
+    // Public read-only API: no credentials, no request bodies.
+    "access-control-allow-methods": "GET,OPTIONS",
+    "access-control-allow-headers": "content-type",
     "access-control-max-age": "86400",
     vary: "Origin"
   });
   if (origin) {
     headers.set("access-control-allow-origin", origin);
-    headers.set("access-control-allow-credentials", "true");
   }
   applySecurityHeaders(headers);
   return headers;
@@ -151,77 +137,6 @@ export function formatRetryAfterSeconds(milliseconds: number): string {
   return String(Math.max(1, Math.ceil(milliseconds / 1000)));
 }
 
-async function readTextWithLimit(request: Request, maxBytes: number): Promise<string> {
-  const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    throw new RequestBodyError(413, `Request payload is too large. Limit is ${maxBytes} bytes.`);
-  }
-
-  if (!request.body) {
-    return "";
-  }
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      if (!value) {
-        continue;
-      }
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        throw new RequestBodyError(413, `Request payload is too large. Limit is ${maxBytes} bytes.`);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const merged = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(merged);
-}
-
-export async function readJson<T>(request: Request): Promise<T> {
-  return readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES);
-}
-
-export async function readJsonWithLimit<T>(request: Request, maxBytes: number): Promise<T> {
-  const bodyText = await readTextWithLimit(request, maxBytes);
-  if (!bodyText.trim()) {
-    throw new RequestBodyError(400, "Request body is empty.");
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(bodyText);
-  } catch {
-    throw new RequestBodyError(400, "Invalid JSON body.");
-  }
-
-  const isObject =
-    typeof parsed === "object" &&
-    parsed !== null &&
-    !Array.isArray(parsed) &&
-    Object.getPrototypeOf(parsed) === Object.prototype;
-  if (!isObject) {
-    throw new RequestBodyError(400, "Request body must be a JSON object.");
-  }
-
-  return parsed as T;
-}
-
 function describeIssues(error: z.ZodError): string {
   const first = error.issues[0];
   if (!first) {
@@ -229,20 +144,6 @@ function describeIssues(error: z.ZodError): string {
   }
   const path = first.path.length > 0 ? `${first.path.join(".")}: ` : "";
   return `${path}${first.message}`;
-}
-
-/** Validates a size-limited JSON body against a zod schema; 400/413 on failure. */
-export async function readValidatedBody<S extends z.ZodTypeAny>(
-  request: Request,
-  schema: S,
-  maxBytes: number
-): Promise<z.infer<S>> {
-  const raw = await readJsonWithLimit<unknown>(request, maxBytes);
-  const result = schema.safeParse(raw);
-  if (!result.success) {
-    throw new HttpError(400, `Invalid request body. ${describeIssues(result.error)}`);
-  }
-  return result.data;
 }
 
 /** Validates URL query parameters against a zod object schema; 400 on failure. */
