@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index";
 import { createMockEnv } from "../helpers/mockEnv";
@@ -46,6 +47,22 @@ describe("compliance gates against the real schema", () => {
     }
     const cards = (await get("/api/indicators/key")).cards;
     expect(cards.every((card: any) => card.license.commercial_status === "allowed")).toBe(true);
+  });
+
+  it("/api/legal lists the license of each active source and no retired one (migration 0009 repairs drift)", async () => {
+    const expected = ["BEA_PUBLIC", "BLS_PUBLIC", "ECB_STATS", "EIA_PUBLIC", "FRB_PUBLIC", "SEC_EDGAR"];
+    const codes = async () => ((await get("/api/legal")).licenses as Array<{ code: string }>).map((license) => license.code);
+    expect(await codes()).toEqual(expected);
+
+    // Production drift: these sources pointed at the GDELT license.
+    await testDb().exec(`
+      update sources set default_license_id = (select license_id from licenses where code = 'GDELT')
+      where name in ('BEA', 'BLS', 'EIA', 'Federal Reserve Board');
+    `);
+    expect(await codes()).toEqual(["ECB_STATS", "GDELT", "SEC_EDGAR"]);
+
+    await testDb().exec(readFileSync(new URL("../../../../supabase/migrations/0009_source_default_licenses.sql", import.meta.url), "utf8"));
+    expect(await codes()).toEqual(expected);
   });
 
   it("retired item types (GDELT news index, quarantine analysis) are never served", async () => {
