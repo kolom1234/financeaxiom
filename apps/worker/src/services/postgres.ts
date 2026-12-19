@@ -2,23 +2,28 @@ import type { CommercialStatus, FeedItemPayload } from "@ofp/shared";
 import type { Env, KeyIndicatorCard, SeriesObservation } from "../types";
 import { escapeLikePattern, withDb, type PgClient } from "./db";
 import type { FeedCursor } from "./cursor";
-import { resolveOpenSourceUrl } from "./links";
+import { normalizeHttpUrl } from "./links";
 
 type AnyRow = Record<string, unknown>;
 
-export type FeedTab = "breaking" | "filings" | "macro" | "newsindex";
+export type FeedTab = "latest" | "filings" | "macro";
 export type FeedRegion = "US" | "EU" | "GLOBAL";
+
+/**
+ * Item types shown on the dashboard. Rows of retired types (gdelt_link news
+ * index items, analysis quarantine items) are never served. fact_flash is the
+ * former type of Federal Reserve rate items, now stored as macro_update.
+ */
+const PUBLIC_ITEM_TYPES = "('sec_filing','macro_update','fact_flash')";
 
 function tabFilter(tab: FeedTab): string {
   switch (tab) {
-    case "breaking":
-      return "ci.is_breaking = true";
+    case "latest":
+      return `ci.item_type in ${PUBLIC_ITEM_TYPES}`;
     case "filings":
-      return "ci.item_type in ('sec_filing','fact_flash')";
+      return "ci.item_type = 'sec_filing'";
     case "macro":
-      return "ci.item_type = 'macro_update'";
-    case "newsindex":
-      return "ci.item_type = 'gdelt_link'";
+      return "ci.item_type in ('macro_update','fact_flash')";
   }
 }
 
@@ -75,12 +80,7 @@ function mapFeedRow(row: AnyRow, entities: FeedItemPayload["entities"]): FeedIte
     headline,
     summary: asNullableString(row.summary),
     meta: (row.meta as Record<string, unknown> | null) ?? undefined,
-    external_url: resolveOpenSourceUrl({
-      externalUrl: asNullableString(row.external_url),
-      itemType,
-      headline,
-      entities
-    }),
+    external_url: normalizeHttpUrl(asNullableString(row.external_url)),
     entities,
     source: {
       name: asNullableString(row.source_name) ?? "Unknown",
@@ -175,12 +175,6 @@ export async function queryFeed(
   });
 }
 
-/**
- * Lightweight poll used by the SSE stream: items INSERTED after `sinceIso`.
- * Polls on created_at, not event_time: event_time is the source time (GDELT
- * interval, SEC acceptance), so a newly inserted item can be older than items
- * already streamed and an event_time cursor would skip it.
- */
 function toFiniteNumber(value: unknown): number | null {
   if (value === null || value === undefined) {
     return null;
@@ -313,6 +307,7 @@ export async function queryEntity(
       join content_item_entities cie on cie.item_id = ci.item_id
       join entities e on e.entity_id = cie.entity_id
       where e.slug = $1
+        and ci.item_type in ${PUBLIC_ITEM_TYPES}
         and coalesce(l.commercial_status, 'conditional') = 'allowed'
       order by ci.event_time desc, ci.item_id desc
       limit 50
@@ -484,7 +479,8 @@ export async function queryLegal(env: Env): Promise<{ sources: AnyRow[]; license
     const licenses = await client.query(
       `
       select code, name, policy_url, commercial_status, attribution_template, required_disclaimer, last_reviewed_at
-      from licenses
+      from licenses l
+      where exists (select 1 from sources s where s.default_license_id = l.license_id and s.active)
       order by code asc
       `
     );
@@ -500,41 +496,5 @@ export async function queryLegal(env: Env): Promise<{ sources: AnyRow[]; license
       sources: sources.rows as AnyRow[],
       licenses: licenses.rows as AnyRow[]
     };
-  });
-}
-
-export const RETENTION_BATCH_ROWS = 2_000;
-export const RETENTION_MAX_ROWS_PER_RUN = 20_000;
-
-/**
- * Retention: deletes ephemeral index items, oldest first, in small batches
- * (each its own short statement) and at most RETENTION_MAX_ROWS_PER_RUN rows
- * per run, so a large backlog is worked off over several daily runs instead of
- * one long delete that loads the database.
- */
-export async function applyRetention(
-  env: Env,
-  input: { gdeltDays: number; batchRows?: number; maxRowsPerRun?: number }
-): Promise<{ gdelt_items: number; more: boolean }> {
-  const batchRows = input.batchRows ?? RETENTION_BATCH_ROWS;
-  const maxRows = input.maxRowsPerRun ?? RETENTION_MAX_ROWS_PER_RUN;
-  return withDb(env, async (client) => {
-    let removed = 0;
-    while (removed < maxRows) {
-      const limit = Math.min(batchRows, maxRows - removed);
-      const result = await client.query(
-        `delete from content_items where item_id in (
-           select item_id from content_items
-           where item_type = 'gdelt_link' and event_time < now() - make_interval(days => $1)
-           order by event_time limit $2)`,
-        [input.gdeltDays, limit]
-      );
-      const deleted = result.rowCount ?? 0;
-      removed += deleted;
-      if (deleted < limit) {
-        return { gdelt_items: removed, more: false };
-      }
-    }
-    return { gdelt_items: removed, more: true };
   });
 }

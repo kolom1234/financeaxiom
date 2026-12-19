@@ -3,7 +3,6 @@ import { HomePage } from "./routes/HomePage";
 import { EntityPage } from "./routes/EntityPage";
 import { IndicatorPage } from "./routes/IndicatorPage";
 import { FilingPage } from "./routes/FilingPage";
-import { GdeltSourcePage } from "./routes/GdeltSourcePage";
 import { LegalPage } from "./routes/LegalPage";
 import { PrivacyPage } from "./routes/PrivacyPage";
 import { TermsPage } from "./routes/TermsPage";
@@ -37,12 +36,11 @@ export default function App(): JSX.Element {
       <main className="main-shell">
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/source/gdelt" element={<GdeltSourcePage />} />
           <Route path="/t/:slug" element={<EntityPage />} />
           <Route path="/i/:seriesId" element={<IndicatorPage />} />
           <Route path="/f/:accession" element={<FilingPage />} />
-          {/* Accounts and alerts were removed; old links land on the dashboard. */}
-          {["/alerts", "/login", "/signup", "/forgot-password"].map((path) => (
+          {/* Removed features (accounts, alerts, GDELT news index); old links land on the dashboard. */}
+          {["/alerts", "/login", "/signup", "/forgot-password", "/source/gdelt"].map((path) => (
             <Route key={path} path={path} element={<Navigate to="/" replace />} />
           ))}
           <Route path="/legal" element={<LegalPage />} />

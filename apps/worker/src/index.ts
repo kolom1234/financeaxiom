@@ -188,12 +188,12 @@ export async function handleApi(request: Request, env: Env, ctx?: ExecutionConte
 const MAX_RETRY_DELAY_SECONDS = 15 * 60;
 
 /**
- * SEC and GDELT runs re-read their whole window (the latest filings / a 24-hour
- * timeline), so a message that waited longer than this, e.g. in a backlog after
- * an outage, is covered by a newer run and is acknowledged without running.
+ * SEC runs re-read their whole window (the latest filings), so a message that
+ * waited longer than this, e.g. in a backlog after an outage, is covered by a
+ * newer run and is acknowledged without running.
  */
 const STALE_INGEST_MS = 10 * 60_000;
-const SUPERSEDED_BY_NEXT_RUN = new Set<string>(["INGEST_SEC", "INGEST_GDELT"]);
+const SUPERSEDED_BY_NEXT_RUN = new Set<string>(["INGEST_SEC"]);
 
 async function handleQueueBatch(batch: MessageBatch<IngestQueueMessage>, env: Env): Promise<void> {
   for (const message of batch.messages) {

@@ -15,8 +15,6 @@ export interface Env {
   EIA_API_KEY?: string;
   /** Optional BLS registration key (500 queries/day instead of 25). */
   BLS_API_KEY?: string;
-  /** Retention windows in days (defaults: 90). */
-  GDELT_RETENTION_DAYS?: string;
 }
 
 export interface LicenseRecord extends LicensePayload {
@@ -103,13 +101,12 @@ export type MacroSource = "BLS" | "EIA" | "ECB" | "FRB" | "BEA" | "EUROSTAT" | "
 
 export interface IngestQueueMessage {
   /**
-   * INGEST_GDELT: all tracked companies, request-paced, in one message.
    * INGEST_SEC: params.cik. INGEST_MACRO: params.source (one source per message).
-   * MAINTENANCE_RETENTION: deletes expired index items / notification events.
    * RECOMPUTE_DERIVED is retired (derived series are computed during ingest);
-   * messages still in flight are acknowledged as no-ops.
+   * messages still in flight are acknowledged as no-ops. Messages of removed
+   * jobs (INGEST_GDELT, MAINTENANCE_RETENTION) are dropped as unsupported.
    */
-  job: "INGEST_GDELT" | "INGEST_SEC" | "INGEST_MACRO" | "MAINTENANCE_RETENTION" | "RECOMPUTE_DERIVED";
+  job: "INGEST_SEC" | "INGEST_MACRO" | "RECOMPUTE_DERIVED";
   run_id: string;
   params: Record<string, unknown>;
 }

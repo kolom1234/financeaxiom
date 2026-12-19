@@ -7,27 +7,24 @@ import { IndicatorMatrix } from "../components/IndicatorMatrix";
 import { LicenseBadge } from "../components/LicenseBadge";
 import { RightPanelIndicators } from "../components/RightPanelIndicators";
 import { SourceBadge } from "../components/SourceBadge";
-import { buildGdeltDisplayMeta } from "../lib/gdeltDisplay";
-import { buildGdeltSourcePreviewUrl, resolveOpenSourceUrl } from "../lib/feedLinks";
+import { resolveOpenSourceUrl } from "../lib/feedLinks";
 
-const tabs: readonly FeedTab[] = ["breaking", "filings", "macro", "newsindex"];
+const tabs: readonly FeedTab[] = ["latest", "filings", "macro"];
 
 type Tab = (typeof tabs)[number];
 
 type FeedByTab = Record<Tab, FeedItemPayload[]>;
 
 const TAB_LABEL: Record<Tab, string> = {
-  breaking: "Breaking",
+  latest: "Latest",
   filings: "Filings",
-  macro: "Macro",
-  newsindex: "News Index"
+  macro: "Macro"
 };
 
 const ITEM_TYPE_LABEL: Record<FeedItemPayload["item_type"], string> = {
-  gdelt_link: "Index Signal",
   sec_filing: "SEC Filing",
   macro_update: "Macro Update",
-  fact_flash: "Fact Flash",
+  fact_flash: "Macro Update",
   analysis: "Analysis"
 };
 const FEED_ITEMS_PER_PAGE = 10;
@@ -35,10 +32,9 @@ const MAX_PAGINATION_LINKS = 7;
 
 function createEmptyFeedByTab(): FeedByTab {
   return {
-    breaking: [],
+    latest: [],
     filings: [],
-    macro: [],
-    newsindex: []
+    macro: []
   };
 }
 
@@ -104,7 +100,7 @@ function clearParallax(event: PointerEvent<HTMLElement>): void {
 }
 
 export function HomePage(): JSX.Element {
-  const [tab, setTab] = useState<Tab>("breaking");
+  const [tab, setTab] = useState<Tab>("latest");
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [refreshSignal, setRefreshSignal] = useState(0);
@@ -151,25 +147,18 @@ export function HomePage(): JSX.Element {
     let active = true;
     setLoadingOverview(true);
 
-    void Promise.all([
-      getFeed("breaking"),
-      getFeed("filings"),
-      getFeed("macro"),
-      getFeed("newsindex"),
-      getIndicators()
-    ]).then(([breaking, filings, macro, newsindex, indicators]) => {
+    void Promise.all([getFeed("latest"), getFeed("filings"), getFeed("macro"), getIndicators()]).then(([latest, filings, macro, indicators]) => {
       if (!active) {
         return;
       }
 
       setFeedByTab({
-        breaking: breaking.items,
+        latest: latest.items,
         filings: filings.items,
-        macro: macro.items,
-        newsindex: newsindex.items
+        macro: macro.items
       });
 
-      setOverviewStale(breaking.stale || filings.stale || macro.stale || newsindex.stale);
+      setOverviewStale(latest.stale || filings.stale || macro.stale);
       setIndicatorCards(indicators.cards);
       setIndicatorGeneratedAt(indicators.meta.generated_at ?? null);
       setIndicatorsStale(indicators.stale);
@@ -229,11 +218,14 @@ export function HomePage(): JSX.Element {
       }
     >();
 
+    // "Latest" overlaps the other tabs: count each item once, remember every tab it appears in.
+    const seen = new Set<string>();
     for (const currentTab of tabs) {
       for (const item of feedByTab[currentTab]) {
         const key = item.source.name;
         const existing = digest.get(key);
         if (!existing) {
+          seen.add(item.item_id);
           digest.set(key, {
             sourceName: item.source.name,
             count: 1,
@@ -243,7 +235,10 @@ export function HomePage(): JSX.Element {
           continue;
         }
 
-        existing.count += 1;
+        if (!seen.has(item.item_id)) {
+          seen.add(item.item_id);
+          existing.count += 1;
+        }
         if (item.event_time > existing.latestEvent) {
           existing.latestEvent = item.event_time;
         }
@@ -276,8 +271,8 @@ export function HomePage(): JSX.Element {
     return {
       totalEvents: allItems.length,
       sourceCount: sourceDigest.length,
-      filingCount: allItems.filter((item) => item.item_type === "sec_filing" || item.item_type === "fact_flash").length,
-      macroCount: allItems.filter((item) => item.item_type === "macro_update").length,
+      filingCount: allItems.filter((item) => item.item_type === "sec_filing").length,
+      macroCount: allItems.filter((item) => item.item_type === "macro_update" || item.item_type === "fact_flash").length,
       avgYoy,
       positiveRatio
     };
@@ -332,20 +327,12 @@ export function HomePage(): JSX.Element {
       tabs.map((entry) => {
         const items = feedByTab[entry];
         const latest = items[0];
-        const latestGdelt = latest?.item_type === "gdelt_link" ? buildGdeltDisplayMeta(latest) : null;
         return (
           <article key={entry} className="coverage-card glass-panel reveal-item">
             <p className="coverage-kicker">{TAB_LABEL[entry]}</p>
             <p className="coverage-value">{items.length}</p>
             <p className="coverage-meta">{latest ? formatRelativeTime(latest.event_time) : "No recent events"}</p>
-            <p className="coverage-headline">
-              {latest
-                ? latestGdelt
-                  ? shorten(latestGdelt.title, 52)
-                  : shorten(latest.headline, 86)
-                : "Awaiting first update."}
-            </p>
-            {latestGdelt ? <p className="coverage-meta">{latestGdelt.compactMeta}</p> : null}
+            <p className="coverage-headline">{latest ? shorten(latest.headline, 86) : "Awaiting first update."}</p>
           </article>
         );
       }),
@@ -492,7 +479,7 @@ export function HomePage(): JSX.Element {
               {[...tickerItems, ...tickerItems].map((item, index) => (
                 <span key={`${item.item_id}-${index}`} className="ticker-item">
                   <strong>{item.source.name}</strong>
-                  <span>{item.item_type === "gdelt_link" ? buildGdeltDisplayMeta(item).title : item.headline}</span>
+                  <span>{item.headline}</span>
                 </span>
               ))}
             </div>
@@ -578,26 +565,8 @@ export function HomePage(): JSX.Element {
                   {formatRelativeTime(item.event_time)}
                 </time>
               </div>
-              {(() => {
-                if (item.item_type === "gdelt_link") {
-                  const gdeltMeta = buildGdeltDisplayMeta(item);
-                  return (
-                    <>
-                      <h2 className="feed-headline">{gdeltMeta.title}</h2>
-                      <p className="feed-summary gdelt-summary">{gdeltMeta.compactMeta}</p>
-                    </>
-                  );
-                }
-
-                return (
-                  <>
-                    <h2 className="feed-headline">{item.headline}</h2>
-                    <p className="feed-summary">
-                      {item.summary ?? "Metadata update available. Open source for full context."}
-                    </p>
-                  </>
-                );
-              })()}
+              <h2 className="feed-headline">{item.headline}</h2>
+              <p className="feed-summary">{item.summary ?? "Metadata update available. Open source for full context."}</p>
 
               {item.entities.length > 0 ? (
                 <ul className="entity-chip-row" aria-label="Related entities">
@@ -611,8 +580,7 @@ export function HomePage(): JSX.Element {
               ) : null}
 
               {(() => {
-                const openSourceUrl =
-                  item.item_type === "gdelt_link" ? buildGdeltSourcePreviewUrl(item) : resolveOpenSourceUrl(item);
+                const openSourceUrl = resolveOpenSourceUrl(item);
                 if (openSourceUrl) {
                   return (
                     <a href={openSourceUrl} target="_blank" rel="noopener noreferrer" className="external-link">

@@ -39,7 +39,7 @@ describe("compliance gates against the real schema", () => {
   });
 
   it("allow-only exposure: public feed/legal never return conditional or disallowed items", async () => {
-    for (const tab of ["breaking", "filings", "macro", "newsindex"]) {
+    for (const tab of ["latest", "filings", "macro"]) {
       const data = await get(`/api/feed?tab=${tab}`);
       expect(data.items.every((item: any) => item.license.commercial_status === "allowed")).toBe(true);
       expect(data.items.some((item: any) => item.headline === "CONDITIONAL ITEM")).toBe(false);
@@ -48,14 +48,15 @@ describe("compliance gates against the real schema", () => {
     expect(cards.every((card: any) => card.license.commercial_status === "allowed")).toBe(true);
   });
 
-  it("Gate B / attribution: every GDELT item links out and carries the GDELT citation", async () => {
-    const items = (await get("/api/feed?tab=newsindex")).items;
-    expect(items.length).toBeGreaterThan(0);
-    for (const item of items) {
-      expect(item.external_url).toMatch(/^https:\/\/api\.gdeltproject\.org\/api\/v2\/doc\/doc\?/);
-      expect(item.license.attribution_text).toMatch(/GDELT/);
-      expect(item).not.toHaveProperty("article_body");
+  it("retired item types (GDELT news index, quarantine analysis) are never served", async () => {
+    const stored = await testDb().query<{ n: number }>("select count(*)::int as n from content_items where item_type = 'gdelt_link'");
+    expect(stored.rows[0]!.n).toBeGreaterThan(0);
+    for (const tab of ["latest", "filings", "macro"]) {
+      const data = await get(`/api/feed?tab=${tab}`);
+      expect(data.items.every((item: any) => ["sec_filing", "macro_update", "fact_flash"].includes(item.item_type))).toBe(true);
     }
+    const entity = await get("/api/entity/nvidia");
+    expect(entity.items.every((item: any) => item.item_type !== "gdelt_link")).toBe(true);
   });
 
   it("Gate D: raw-locked ECB values are served exactly as stored, separate from derived values", async () => {

@@ -13,7 +13,7 @@ describe("worker API routes", () => {
   });
 
   it("returns feed with license payload", async () => {
-    const response = await worker.fetch(new Request("http://localhost/api/feed?tab=breaking"), createMockEnv());
+    const response = await worker.fetch(new Request("http://localhost/api/feed?tab=latest"), createMockEnv());
     expect(response.status).toBe(200);
     const payload = await responseJson(response);
     expect(payload.ok).toBe(true);
@@ -22,7 +22,7 @@ describe("worker API routes", () => {
 
   it("supports feed search by entity ticker", async () => {
     const response = await worker.fetch(
-      new Request("http://localhost/api/feed?tab=breaking&query=nvda"),
+      new Request("http://localhost/api/feed?tab=latest&query=nvda"),
       createMockEnv()
     );
     expect(response.status).toBe(200);
@@ -137,34 +137,42 @@ describe("worker API routes", () => {
     }
   });
 
-  it("normalizes gdelt links in feed responses", async () => {
+  it("rejects the removed feed tabs and serves only dashboard item types", async () => {
+    const env = createMockEnv();
+    for (const tab of ["breaking", "newsindex"]) {
+      const response = await worker.fetch(new Request(`http://localhost/api/feed?tab=${tab}`), env);
+      expect(response.status).toBe(400);
+    }
+    for (const tab of ["latest", "filings", "macro"]) {
+      const payload = await responseJson(await worker.fetch(new Request(`http://localhost/api/feed?tab=${tab}`), env));
+      expect(payload.data.items.every((item: { item_type: string }) => ["sec_filing", "macro_update", "fact_flash"].includes(item.item_type))).toBe(true);
+    }
+  });
+
+  it("drops unsafe outbound links from feed responses", async () => {
     const env = createMockEnv();
     MemoryStore.get().appendContentItem({
       item_id: "00000000-0000-4000-8000-00000000abcd",
-      item_type: "gdelt_link",
+      item_type: "sec_filing",
       event_time: new Date(Date.now() + 60_000).toISOString(),
-      headline_generated: "SEC index activity (15-minute): 12 articles",
+      headline_generated: "[Filing] Example 8-K filed",
       summary_generated: null,
-      external_url: "https://api.gdeltproject.org/api/v2/doc/doc?query=SEC&mode=artlist&format=html&sort=datedesc&maxrecords=20",
-      source_name: "GDELT",
+      external_url: "javascript:alert(1)",
+      source_name: "SEC EDGAR",
       source_policy_url: "",
-      license_code: "GDELT",
+      license_code: "SEC_EDGAR",
       commercial_status: "allowed",
-      attribution_text: "Index data: GDELT (citation + link).",
-      disclaimer_text: "Publisher content is not hosted on this site.",
+      attribution_text: "Source: SEC EDGAR (official).",
       entity_slugs: [],
-      is_breaking: true,
-      region: "GLOBAL",
+      is_breaking: false,
+      region: "US",
       meta: {}
     });
 
-    const response = await worker.fetch(new Request("http://localhost/api/feed?tab=breaking"), env);
+    const response = await worker.fetch(new Request("http://localhost/api/feed?tab=filings"), env);
     expect(response.status).toBe(200);
     const payload = await responseJson(response);
     const item = payload.data.items.find((entry: { item_id: string }) => entry.item_id === "00000000-0000-4000-8000-00000000abcd");
-    expect(item.external_url).toBe(
-      "https://api.gdeltproject.org/api/v2/doc/doc?query=SEC&mode=artlist&format=html&sort=datedesc&maxrecords=5"
-    );
+    expect(item.external_url).toBeNull();
   });
-
 });

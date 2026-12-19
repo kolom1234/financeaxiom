@@ -16,7 +16,7 @@ enabled = true
 
 [triggers]
 # Must match CRON in src/ingest/schedule.ts (enforced by test/unit/scheduler.test.ts).
-crons = ["*/2 * * * *", "*/5 * * * *", "0 */3 * * *", "17 4 * * *"]
+crons = ["*/2 * * * *", "0 */3 * * *"]
 
 [vars]
 ALLOWED_ORIGINS = "https://financeaxiom.com,https://www.financeaxiom.com,https://open-finance-pulse.pages.dev"
@@ -34,7 +34,7 @@ binding = "INGEST_QUEUE"
 [[queues.consumers]]
 queue = "ofp-ingest"
 # One job per invocation: each gets its own wall-time budget, and a slow upstream
-# (e.g. GDELT throttling) cannot hold SEC and macro jobs in the same batch.
+# cannot hold the other jobs in the same batch.
 max_batch_size = 1
 max_retries = 5
 dead_letter_queue = "ofp-ingest-dlq"

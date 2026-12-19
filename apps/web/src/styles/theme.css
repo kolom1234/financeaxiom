@@ -253,11 +253,6 @@ a {
   line-height: 1.45;
 }
 
-.gdelt-summary {
-  font-size: 0.85rem;
-  letter-spacing: 0.01em;
-}
-
 .feed-footnote {
   margin: 10px 0 0;
   color: var(--text-muted);
@@ -545,52 +540,6 @@ a {
   gap: 12px;
 }
 
-.gdelt-preview {
-  padding: 18px;
-  display: grid;
-  gap: 12px;
-}
-
-.gdelt-preview__header p.badge {
-  margin: 0 0 8px;
-  width: max-content;
-}
-
-.gdelt-preview__header h1 {
-  margin: 0;
-  font-family: var(--font-display);
-  line-height: 1.25;
-}
-
-.gdelt-preview__stats {
-  margin: 6px 0 0;
-  display: grid;
-  gap: 8px;
-}
-
-.gdelt-preview__stats div {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 14px;
-  border-bottom: 1px solid color-mix(in srgb, var(--panel-border) 75%, transparent);
-  padding-bottom: 8px;
-}
-
-.gdelt-preview__stats dt {
-  color: var(--text-muted);
-}
-
-.gdelt-preview__stats dd {
-  margin: 0;
-  font-weight: 600;
-}
-
-.gdelt-preview__note {
-  margin: 2px 0 0;
-  color: var(--text-muted);
-}
-
 .page-header {
   padding: 18px;
 }
@@ -789,7 +738,6 @@ a {
   font-size: 0.8rem;
 }
 
-.auth-form input,
 .card-stack input {
   width: 100%;
   margin-top: 6px;
@@ -798,12 +746,6 @@ a {
   border: 1px solid var(--panel-border);
   background: color-mix(in srgb, var(--panel-glass) 80%, transparent);
   color: var(--text-primary);
-}
-
-.row-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .btn {
@@ -819,12 +761,6 @@ a {
   color: var(--text-inverse);
 }
 
-.btn-ghost {
-  background: transparent;
-  color: var(--text-primary);
-  border-color: var(--panel-border);
-}
-
 .btn:hover,
 .btn:focus-visible {
   transform: translateY(-1px);
@@ -837,30 +773,6 @@ a {
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
-}
-
-.auth-feedback {
-  border-width: 1px;
-}
-
-.auth-feedback p {
-  margin: 0;
-  font-weight: 600;
-}
-
-.auth-feedback-success {
-  border-color: color-mix(in srgb, var(--accent-positive) 72%, var(--panel-border));
-  background: color-mix(in srgb, var(--accent-positive) 10%, var(--panel-glass));
-}
-
-.auth-feedback-error {
-  border-color: color-mix(in srgb, var(--accent-negative) 72%, var(--panel-border));
-  background: color-mix(in srgb, var(--accent-negative) 12%, var(--panel-glass));
-}
-
-.auth-feedback-info {
-  border-color: color-mix(in srgb, var(--accent-neon) 70%, var(--panel-border));
-  background: color-mix(in srgb, var(--accent-neon) 10%, var(--panel-glass));
 }
 
 .footer-wrap {

@@ -20,7 +20,8 @@ export interface EntityPayload {
 
 export interface FeedItemPayload {
   item_id: string;
-  item_type: "gdelt_link" | "sec_filing" | "macro_update" | "fact_flash" | "analysis";
+  /** fact_flash: former type of Federal Reserve rate items (now macro_update), still accepted from older rows. */
+  item_type: "sec_filing" | "macro_update" | "fact_flash" | "analysis";
   event_time: string;
   headline: string;
   summary?: string | null;

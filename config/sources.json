@@ -1,10 +1,5 @@
 [
   {
-    "name": "GDELT",
-    "status": "allowed",
-    "metadata_only": true
-  },
-  {
     "name": "SEC EDGAR",
     "status": "allowed",
     "limit_rps": 10
@@ -48,4 +43,3 @@
     "hard_block": true
   }
 ]
-

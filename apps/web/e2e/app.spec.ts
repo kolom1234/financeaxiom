@@ -10,19 +10,19 @@ test.beforeEach(async ({ page }) => {
         data: {
           items: [
             {
-              item_id: "itm-gdelt-1",
-              item_type: "gdelt_link",
+              item_id: "itm-sec-1",
+              item_type: "sec_filing",
               event_time: "2026-02-16T10:00:00Z",
-              headline: "NVIDIA index activity (10-minute): 84 mentions",
-              summary: "Detected via index metadata. Open original sources for full coverage.",
-              meta: { query: "NVIDIA", mention_count: 84, source_count: 3 },
-              external_url: "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=5",
+              headline: "[Filing] NVIDIA 8-K filed",
+              summary: "Filed recently. Open SEC.gov for the official document.",
+              meta: { form_type: "8-K", accession: "0001045810-26-000010" },
+              external_url: "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000010/nvda-20260216x8k.htm",
               entities: [{ slug: "nvidia", name: "NVIDIA", primary_ticker: "NVDA" }],
-              source: { name: "GDELT", policy_url: "https://www.gdeltproject.org/about.html" },
+              source: { name: "SEC EDGAR", policy_url: "https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data" },
               license: {
-                code: "GDELT",
+                code: "SEC_EDGAR",
                 commercial_status: "allowed",
-                attribution_text: "Index data: GDELT (citation + link)."
+                attribution_text: "Source: SEC EDGAR (official)."
               }
             }
           ],
@@ -73,15 +73,24 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("home renders feed and right panel indicators", async ({ page }) => {
-
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Market Pulse Feed" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Key Indicators" })).toBeVisible();
-  await expect(page.locator(".feed-list .feed-headline").first()).toHaveText("NVIDIA Index Signal");
+  await expect(page.locator(".feed-list .feed-headline").first()).toHaveText("[Filing] NVIDIA 8-K filed");
+  await expect(page.getByRole("button", { name: /Latest/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /News Index|Breaking/ })).toHaveCount(0);
+});
+
+test("links to removed features land on the dashboard", async ({ page }) => {
+  for (const path of ["/login", "/alerts", "/source/gdelt"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("heading", { name: "Market Pulse Feed" })).toBeVisible();
+  }
+  await expect(page.getByRole("link", { name: "Login" })).toHaveCount(0);
 });
 
 test("external links are safe", async ({ page }) => {
-
   await page.goto("/");
   const link = page.locator("a.external-link").first();
   await expect(link).toHaveAttribute("target", "_blank");
@@ -116,7 +125,7 @@ test("new web works against the previous API's payloads (Pages can be deployed b
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   // Shapes recorded from the production API (old worker): no units/change/series_code,
-  // period rendered as String(Date), numeric yoy, GDELT meta without counts.
+  // period rendered as String(Date), numeric yoy.
   await page.unroute("**/api/indicators/key");
   await page.route("**/api/indicators/key", async (route) => {
     await route.fulfill({

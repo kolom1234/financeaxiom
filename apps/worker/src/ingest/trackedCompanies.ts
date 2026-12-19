@@ -1,5 +1,5 @@
 /**
- * Companies tracked by the GDELT index signal. CIKs verified against
+ * Companies whose SEC filings are tracked. CIKs verified against
  * https://www.sec.gov/files/company_tickers.json.
  * `secFilings` controls which issuers are polled on SEC EDGAR.
  */

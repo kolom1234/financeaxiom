@@ -69,15 +69,6 @@ export class MemoryStore {
     const lastReviewed = "2026-02-16T00:00:00Z";
     this.licenses = [
       {
-        code: "GDELT",
-        name: "GDELT Project Terms",
-        policy_url: "https://www.gdeltproject.org/about.html",
-        commercial_status: "allowed",
-        attribution_text: "Index data: GDELT (citation + link).",
-        disclaimer_text: "Publisher content is not hosted on this site.",
-        last_reviewed_at: lastReviewed
-      },
-      {
         code: "SEC_EDGAR",
         name: "SEC EDGAR Fair Access",
         policy_url: "https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data",
@@ -135,12 +126,6 @@ export class MemoryStore {
 
     this.sources = [
       {
-        source_id: "src-gdelt",
-        name: "GDELT",
-        policy_url: "https://www.gdeltproject.org/about.html",
-        default_license_code: "GDELT"
-      },
-      {
         source_id: "src-sec",
         name: "SEC EDGAR",
         policy_url: "https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data",
@@ -180,30 +165,6 @@ export class MemoryStore {
 
     const now = Date.now();
     this.contentItems = [
-      {
-        item_id: "itm-gdelt-1",
-        item_type: "gdelt_link",
-        event_time: new Date(now - 1000 * 60 * 10).toISOString(),
-        headline_generated: "NVIDIA index activity (10-minute): 84 mentions",
-        summary_generated: "Detected via index metadata. Open original sources for full coverage.",
-        external_url: "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=5",
-        source_name: "GDELT",
-        source_policy_url: "https://www.gdeltproject.org/about.html",
-        license_code: "GDELT",
-        commercial_status: "allowed",
-        attribution_text: "Index data: GDELT (citation + link).",
-        disclaimer_text: "Publisher content is not hosted on this site.",
-        entity_slugs: ["nvidia"],
-        is_breaking: true,
-        region: "GLOBAL",
-        meta: {
-          query: "NVIDIA",
-          mention_count: 84,
-          source_count: 3,
-          window: "6h",
-          score: 0.84
-        }
-      },
       {
         item_id: "itm-sec-1",
         item_type: "sec_filing",
@@ -468,17 +429,15 @@ export class MemoryStore {
     };
   }
 
-  listFeed(tab: "breaking" | "filings" | "macro" | "newsindex", query?: string, region?: string): FeedItemPayload[] {
+  listFeed(tab: "latest" | "filings" | "macro", query?: string, region?: string): FeedItemPayload[] {
     const byTab = this.contentItems.filter((item) => {
       switch (tab) {
-        case "breaking":
-          return item.is_breaking;
+        case "latest":
+          return item.item_type === "sec_filing" || item.item_type === "macro_update" || item.item_type === "fact_flash";
         case "filings":
-          return item.item_type === "sec_filing" || item.item_type === "fact_flash";
+          return item.item_type === "sec_filing";
         case "macro":
-          return item.item_type === "macro_update";
-        case "newsindex":
-          return item.item_type === "gdelt_link";
+          return item.item_type === "macro_update" || item.item_type === "fact_flash";
       }
     });
 

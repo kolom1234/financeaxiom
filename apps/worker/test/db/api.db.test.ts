@@ -69,7 +69,7 @@ describe("API against real Postgres (all migrations + seed)", () => {
 
     it("returns 503 with CORS headers and a request id when the database is unreachable", async () => {
       setDbConnectFailure(true);
-      const response = await call(dbEnv(), "/api/feed?tab=breaking");
+      const response = await call(dbEnv(), "/api/feed?tab=latest");
       expect(response.status).toBe(503);
       expect(response.headers.get("access-control-allow-origin")).toBe(ORIGIN);
       expect(response.headers.get("x-request-id")).toBeTruthy();
@@ -81,11 +81,11 @@ describe("API against real Postgres (all migrations + seed)", () => {
     it("paginates with a keyset cursor without duplicates when new items arrive", async () => {
       const db = testDb();
       await db.exec("delete from content_items");
-      const { sourceId, licenseId } = await sourceAndLicense("GDELT");
+      const { sourceId, licenseId } = await sourceAndLicense("SEC EDGAR");
       const client = { query: (sql: string, params?: unknown[]) => db.query(sql, params).then((r) => ({ rows: r.rows as any[], rowCount: r.affectedRows || r.rows.length })) };
       for (let index = 0; index < 25; index += 1) {
         await upsertContentItem(client as any, {
-          itemType: "gdelt_link",
+          itemType: "sec_filing",
           eventTime: new Date(Date.UTC(2026, 10, 1, 0, index)).toISOString(),
           headline: `Item ${index}`,
           sourceId,
@@ -98,14 +98,14 @@ describe("API against real Postgres (all migrations + seed)", () => {
       }
 
       const env = dbEnv();
-      const page1 = await call(env, "/api/feed?tab=breaking");
+      const page1 = await call(env, "/api/feed?tab=latest");
       expect(page1.status).toBe(200);
       expect(page1.body.data.items).toHaveLength(20);
       expect(page1.body.data.next_cursor).toBeTruthy();
 
       // A newer item arrives between page requests (offset pagination would shift and duplicate).
       await upsertContentItem(client as any, {
-        itemType: "gdelt_link",
+        itemType: "sec_filing",
         eventTime: new Date(Date.UTC(2026, 10, 2)).toISOString(),
         headline: "Newest",
         sourceId,
@@ -116,7 +116,7 @@ describe("API against real Postgres (all migrations + seed)", () => {
         dedupeKey: "test:newest"
       });
 
-      const page2 = await call(env, `/api/feed?tab=breaking&cursor=${page1.body.data.next_cursor}`);
+      const page2 = await call(env, `/api/feed?tab=latest&cursor=${page1.body.data.next_cursor}`);
       expect(page2.body.data.items).toHaveLength(5);
       expect(page2.body.data.next_cursor).toBeNull();
       const ids = [...page1.body.data.items, ...page2.body.data.items].map((item: { item_id: string }) => item.item_id);
@@ -125,9 +125,9 @@ describe("API against real Postgres (all migrations + seed)", () => {
 
     it("treats LIKE wildcards in the search query literally", async () => {
       const env = dbEnv();
-      const all = await call(env, "/api/feed?tab=breaking&query=Item");
+      const all = await call(env, "/api/feed?tab=latest&query=Item");
       expect(all.body.data.items.length).toBeGreaterThan(0);
-      const wildcard = await call(env, `/api/feed?tab=breaking&query=${encodeURIComponent("%")}`);
+      const wildcard = await call(env, `/api/feed?tab=latest&query=${encodeURIComponent("%")}`);
       expect(wildcard.body.data.items).toHaveLength(0);
     });
 
@@ -187,11 +187,11 @@ describe("API against real Postgres (all migrations + seed)", () => {
 
     it("accepts the previous API's numeric cursor as an offset", async () => {
       const env = dbEnv();
-      const first = await call(env, "/api/feed?tab=breaking");
-      const legacy = await call(env, "/api/feed?tab=breaking&cursor=1");
+      const first = await call(env, "/api/feed?tab=latest");
+      const legacy = await call(env, "/api/feed?tab=latest&cursor=1");
       expect(legacy.status).toBe(200);
       expect(legacy.body.data.items[0]?.item_id).toBe(first.body.data.items[1]?.item_id);
-      expect((await call(env, "/api/feed?tab=breaking&cursor=5000")).status).toBe(400);
+      expect((await call(env, "/api/feed?tab=latest&cursor=5000")).status).toBe(400);
     });
   });
 

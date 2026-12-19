@@ -42,7 +42,7 @@ export interface UpsertSeriesInput {
 }
 
 export interface UpsertContentItemInput {
-  itemType: "gdelt_link" | "sec_filing" | "macro_update" | "fact_flash" | "analysis";
+  itemType: "sec_filing" | "macro_update" | "fact_flash" | "analysis";
   eventTime: string;
   headline: string;
   summary?: string | null;

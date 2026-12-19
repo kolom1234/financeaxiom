@@ -1,7 +1,7 @@
 import type { ApiEnvelope, FeedItemPayload } from "@ofp/shared";
 import { API_BASE } from "./apiBase";
 
-export type FeedTab = "breaking" | "filings" | "macro" | "newsindex";
+export type FeedTab = "latest" | "filings" | "macro";
 
 export interface EnvelopeMeta {
   generated_at: string;

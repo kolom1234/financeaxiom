@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { transformGdeltRecord } from "../../src/ingest/gdelt";
 import { applyEurostatFilter, assertRawValueUnmodified } from "../../src/ingest/macro";
 import { parseEcbCsv } from "../../src/ingest/sources/ecb";
 import { SlidingWindowPerSecondLimiter } from "../../src/services/rateLimiter";
@@ -7,16 +6,6 @@ import { gateF_fredHardBlock } from "../../src/compliance/gates";
 import { ALLOWED_INGEST_JOBS } from "../../src/ingest/types";
 
 describe("SPEC compliance tests", () => {
-  it("gdelt_metadata_only", () => {
-    const transformed = transformGdeltRecord({
-      entity: "NVIDIA",
-      external_url: "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=5"
-    });
-    expect(transformed.headline_generated.length).toBeGreaterThan(0);
-    expect(transformed.meta).not.toHaveProperty("article_body");
-    expect(transformed.meta).not.toHaveProperty("publisher_headline");
-  });
-
   it("eurostat_geo_filter", () => {
     const rows = [
       { geo: "EU", value: 1 },
@@ -53,7 +42,7 @@ describe("SPEC compliance tests", () => {
 
   it("fred_blocked", () => {
     expect(() => gateF_fredHardBlock("FRED")).toThrow();
-    expect(ALLOWED_INGEST_JOBS.includes("INGEST_GDELT")).toBe(true);
+    expect(ALLOWED_INGEST_JOBS.includes("INGEST_SEC")).toBe(true);
     expect((ALLOWED_INGEST_JOBS as string[]).some((job) => job.includes("FRED"))).toBe(false);
   });
 });
