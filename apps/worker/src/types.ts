@@ -1,42 +1,22 @@
-import type { DurableObjectNamespace, KVNamespace, Queue, R2Bucket } from "@cloudflare/workers-types";
+import type { DurableObjectNamespace, KVNamespace, Queue } from "@cloudflare/workers-types";
 import type { CommercialStatus, EntityPayload, FeedItemPayload, LicensePayload, SourcePayload } from "@ofp/shared";
 
 export interface Env {
   OFP_KV?: KVNamespace;
-  AUDIT_R2?: R2Bucket;
   HYPERDRIVE?: unknown;
   INGEST_QUEUE?: Queue<IngestQueueMessage>;
-  PUSH_QUEUE?: Queue<PushQueueMessage>;
   SEC_LIMITER_DO?: DurableObjectNamespace;
-  EVENT_HUB_DO?: DurableObjectNamespace;
   RATE_LIMITER_DO?: DurableObjectNamespace;
   SEC_USER_AGENT?: string;
-  EVENT_HUB_INTERNAL_TOKEN?: string;
-  PUSH_DATA_ENC_KEY?: string;
   DATABASE_URL?: string;
-  SUPABASE_URL?: string;
-  SUPABASE_ANON_KEY?: string;
-  /** Optional secret. Enables deletion of the Supabase Auth user in /api/account/delete. */
-  SUPABASE_SERVICE_ROLE_KEY?: string;
-  SUPABASE_JWKS_URL?: string;
-  SUPABASE_JWT_AUDIENCE?: string;
-  SUPABASE_JWT_ISSUER?: string;
-  SUPABASE_JWT_MAX_AGE_SECONDS?: string;
   ALLOWED_ORIGINS?: string;
-  AUTH_ALLOWED_REDIRECT_ORIGINS?: string;
   ALLOW_MEMORY_READ_FALLBACK?: string;
   BEA_API_KEY?: string;
   EIA_API_KEY?: string;
   /** Optional BLS registration key (500 queries/day instead of 25). */
   BLS_API_KEY?: string;
-  /** VAPID key pair (base64url, raw P-256) and contact for Web Push (RFC 8292). */
-  VAPID_PUBLIC_KEY?: string;
-  VAPID_PRIVATE_KEY?: string;
-  VAPID_SUBJECT?: string;
   /** Retention windows in days (defaults: 90). */
   GDELT_RETENTION_DAYS?: string;
-  NOTIFICATION_RETENTION_DAYS?: string;
-  TEST_AUTH_BYPASS?: string;
 }
 
 export interface LicenseRecord extends LicensePayload {
@@ -119,40 +99,6 @@ export interface FilingRecord {
   meta: Record<string, unknown>;
 }
 
-export interface PushSubscriptionRecord {
-  subscription_id: string;
-  user_id: string;
-  endpoint_hash: string;
-  endpoint_enc: string;
-  endpoint_iv: string;
-  p256dh_enc: string;
-  p256dh_iv: string;
-  auth_enc: string;
-  auth_iv: string;
-  filters: Record<string, unknown>;
-  created_at: string;
-  last_seen_at?: string;
-}
-
-export interface AlertRuleRecord {
-  rule_id: string;
-  user_id: string;
-  enabled: boolean;
-  rule_type: "breaking" | "entity" | "ticker" | "macro" | "filing_form";
-  rule: Record<string, unknown>;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface NotificationEventRecord {
-  notification_id: string;
-  user_id: string;
-  item_id: string;
-  created_at: string;
-  payload: Record<string, unknown>;
-  status: "queued" | "sent" | "failed";
-}
-
 export type MacroSource = "BLS" | "EIA" | "ECB" | "FRB" | "BEA" | "EUROSTAT" | "OECD" | "WORLD_BANK";
 
 export interface IngestQueueMessage {
@@ -166,14 +112,6 @@ export interface IngestQueueMessage {
   job: "INGEST_GDELT" | "INGEST_SEC" | "INGEST_MACRO" | "MAINTENANCE_RETENTION" | "RECOMPUTE_DERIVED";
   run_id: string;
   params: Record<string, unknown>;
-}
-
-export interface PushQueueMessage {
-  job: "PUSH_FANOUT_BREAKING";
-  run_id: string;
-  params: {
-    limit?: number;
-  };
 }
 
 export interface EntityRecord extends EntityPayload {

@@ -21,7 +21,6 @@
     "test:oss-notice-gate": "node scripts/test/oss-notice-gate.js",
     "test:cmp-deploy": "node scripts/test/cmp-deploy-smoke.js",
     "gen:oss-notices": "node scripts/compliance/generate-third-party-notices.js",
-    "gen:vapid-keys": "node scripts/generate-vapid-keys.js",
     "db:migrate": "supabase db push",
     "db:seed": "supabase db push --include-seed"
   },

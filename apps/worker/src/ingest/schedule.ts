@@ -1,11 +1,11 @@
-import type { IngestQueueMessage, PushQueueMessage } from "../types";
+import type { IngestQueueMessage } from "../types";
 import { TRACKED_COMPANIES } from "./trackedCompanies";
 import { MACRO_SOURCES } from "./types";
 
 /** Cron expressions must match apps/worker/wrangler.toml [triggers]. */
 export const CRON = {
   sec: "*/2 * * * *",
-  gdeltAndPush: "*/5 * * * *",
+  gdelt: "*/5 * * * *",
   macro: "0 */3 * * *",
   retention: "17 4 * * *"
 } as const;
@@ -17,14 +17,12 @@ export const CRON = {
 export function buildScheduledMessages(
   cron: string | undefined,
   runId: string
-): { ingest: IngestQueueMessage[]; push: PushQueueMessage[] } {
+): { ingest: IngestQueueMessage[] } {
   const all = !cron;
   const ingest: IngestQueueMessage[] = [];
-  const push: PushQueueMessage[] = [];
 
-  if (all || cron === CRON.gdeltAndPush) {
+  if (all || cron === CRON.gdelt) {
     ingest.push({ job: "INGEST_GDELT", run_id: runId, params: {} });
-    push.push({ job: "PUSH_FANOUT_BREAKING", run_id: runId, params: { limit: 25 } });
   }
   if (all || cron === CRON.sec) {
     for (const company of TRACKED_COMPANIES.filter((entry) => entry.secFilings)) {
@@ -39,5 +37,5 @@ export function buildScheduledMessages(
   if (cron === CRON.retention) {
     ingest.push({ job: "MAINTENANCE_RETENTION", run_id: runId, params: {} });
   }
-  return { ingest, push };
+  return { ingest };
 }

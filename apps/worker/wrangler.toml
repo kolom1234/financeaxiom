@@ -19,10 +19,7 @@ enabled = true
 crons = ["*/2 * * * *", "*/5 * * * *", "0 */3 * * *", "17 4 * * *"]
 
 [vars]
-SUPABASE_URL = "https://mxqjokqvmprlmbnlwfcb.supabase.co"
-SUPABASE_JWKS_URL = "https://mxqjokqvmprlmbnlwfcb.supabase.co/auth/v1/.well-known/jwks.json"
 ALLOWED_ORIGINS = "https://financeaxiom.com,https://www.financeaxiom.com,https://open-finance-pulse.pages.dev"
-AUTH_ALLOWED_REDIRECT_ORIGINS = "https://financeaxiom.com,https://www.financeaxiom.com,https://open-finance-pulse.pages.dev"
 
 [[kv_namespaces]]
 binding = "OFP_KV"
@@ -31,10 +28,6 @@ id = "425a66654bba4f48b8866dbbb27f2587"
 [[queues.producers]]
 queue = "ofp-ingest"
 binding = "INGEST_QUEUE"
-
-[[queues.producers]]
-queue = "ofp-push"
-binding = "PUSH_QUEUE"
 
 # Failed messages are retried with backoff (message.retry({ delaySeconds })) and,
 # after max_retries, moved to a dead-letter queue instead of being dropped silently.
@@ -46,15 +39,6 @@ max_batch_size = 1
 max_retries = 5
 dead_letter_queue = "ofp-ingest-dlq"
 
-[[queues.consumers]]
-queue = "ofp-push"
-max_retries = 3
-dead_letter_queue = "ofp-push-dlq"
-
-[[r2_buckets]]
-binding = "AUDIT_R2"
-bucket_name = "ofp-audit"
-
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "8d6eba0b3c624c96bcf5b1ea63866497"
@@ -63,10 +47,6 @@ localConnectionString = "postgresql://postgres:postgres@127.0.0.1:54322/postgres
 [[durable_objects.bindings]]
 name = "SEC_LIMITER_DO"
 class_name = "SecLimiterDO"
-
-[[durable_objects.bindings]]
-name = "EVENT_HUB_DO"
-class_name = "EventHubDO"
 
 [[durable_objects.bindings]]
 name = "RATE_LIMITER_DO"
@@ -79,4 +59,9 @@ new_sqlite_classes = ["SecLimiterDO", "EventHubDO"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["RateLimiterDO"]
+
+# EventHubDO backed the removed /api/stream endpoint.
+[[migrations]]
+tag = "v3"
+deleted_classes = ["EventHubDO"]
 

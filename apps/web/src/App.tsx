@@ -4,7 +4,6 @@ import { EntityPage } from "./routes/EntityPage";
 import { IndicatorPage } from "./routes/IndicatorPage";
 import { FilingPage } from "./routes/FilingPage";
 import { GdeltSourcePage } from "./routes/GdeltSourcePage";
-import { AlertsPage } from "./routes/AlertsPage";
 import { LegalPage } from "./routes/LegalPage";
 import { PrivacyPage } from "./routes/PrivacyPage";
 import { TermsPage } from "./routes/TermsPage";
@@ -23,12 +22,6 @@ export default function App(): JSX.Element {
         <nav className="nav-links" aria-label="Primary">
           <NavLink to="/" className="nav-link">
             Home
-          </NavLink>
-          <NavLink to="/alerts" className="nav-link">
-            Alerts
-          </NavLink>
-          <NavLink to="/login" className="nav-link">
-            Login
           </NavLink>
           <NavLink to="/legal" className="nav-link">
             Legal
@@ -49,11 +42,10 @@ export default function App(): JSX.Element {
           <Route path="/t/:slug" element={<EntityPage />} />
           <Route path="/i/:seriesId" element={<IndicatorPage />} />
           <Route path="/f/:accession" element={<FilingPage />} />
-          <Route path="/alerts" element={<AlertsPage view="alerts" />} />
-          <Route path="/login" element={<AlertsPage view="login" />} />
-          {/* New registrations are closed; keep old links working. */}
-          <Route path="/signup" element={<Navigate to="/login" replace />} />
-          <Route path="/forgot-password" element={<AlertsPage view="reset" />} />
+          {/* Accounts and alerts were removed; old links land on the dashboard. */}
+          {["/alerts", "/login", "/signup", "/forgot-password"].map((path) => (
+            <Route key={path} path={path} element={<Navigate to="/" replace />} />
+          ))}
           <Route path="/legal" element={<LegalPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />

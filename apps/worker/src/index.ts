@@ -1,29 +1,20 @@
 import { UpstreamError } from "./ingest/http";
-import { handleAccountDelete } from "./routes/account";
-import { handleAccountAuditGet, handleAccountAuditPost } from "./routes/accountAudit";
-import { handleAlertsDelete, handleAlertsGet, handleAlertsPost } from "./routes/alerts";
-import { handleAuthLogin, handleAuthLogout, handleAuthPasswordChange, handleAuthPasswordReset, handleAuthSignup } from "./routes/auth";
 import { handleEntity } from "./routes/entity";
 import { handleFeed } from "./routes/feed";
 import { handleFiling } from "./routes/filing";
 import { handleGeo } from "./routes/geo";
 import { handleIndicators } from "./routes/indicators";
 import { handleLegal } from "./routes/legal";
-import { handlePushConfig, handlePushSubscribe, handlePushUnsubscribe } from "./routes/push";
 import { handleSeries } from "./routes/series";
-import { handleStream } from "./routes/stream";
 import { HttpError, clientIp, corsHeaders, errorJson, formatRetryAfterSeconds } from "./routes/utils";
-import { EventHubDO } from "./do/eventHub";
 import { RateLimiterDO } from "./do/rateLimiter";
 import { SecLimiterDO } from "./do/secLimiter";
 import { buildScheduledMessages } from "./ingest/schedule";
 import { handleIngestJob, isIngestMessage } from "./ingest/queue";
-import { handlePushJob, isPushMessage } from "./push/queue";
-import { AuthError } from "./services/auth";
 import { DbUnavailableError } from "./services/db";
 import { describeError, logEvent } from "./services/log";
 import { checkRateLimit, rateLimitKey, type RateLimitConfig } from "./services/rateLimit";
-import type { Env, IngestQueueMessage, PushQueueMessage } from "./types";
+import type { Env, IngestQueueMessage } from "./types";
 
 type PublicReadScope = "feed" | "entity" | "series" | "filing" | "indicators" | "legal" | "geo";
 
@@ -161,14 +152,6 @@ async function routeApi(request: Request, env: Env, ctx: ExecutionContextLike | 
         return publicRead(request, env, ctx, "legal", () => handleLegal(request, env));
       case "/api/geo":
         return publicRead(request, env, ctx, "geo", () => handleGeo(request, env));
-      case "/api/account/audit":
-        return handleAccountAuditGet(request, env);
-      case "/api/stream":
-        return handleStream(request, env);
-      case "/api/alerts/rules":
-        return handleAlertsGet(request, env);
-      case "/api/push/config":
-        return handlePushConfig(request, env);
     }
     const entitySlug = routeParam(pathname, "/api/entity/");
     if (entitySlug !== null) {
@@ -184,38 +167,6 @@ async function routeApi(request: Request, env: Env, ctx: ExecutionContextLike | 
     }
   }
 
-  if (method === "POST") {
-    switch (pathname) {
-      case "/api/auth/login":
-        return handleAuthLogin(request, env);
-      case "/api/auth/signup":
-        return handleAuthSignup();
-      case "/api/auth/password-reset":
-        return handleAuthPasswordReset(request, env);
-      case "/api/auth/password-change":
-        return handleAuthPasswordChange(request, env);
-      case "/api/auth/logout":
-        return handleAuthLogout(request, env);
-      case "/api/push/subscribe":
-        return handlePushSubscribe(request, env);
-      case "/api/push/unsubscribe":
-        return handlePushUnsubscribe(request, env);
-      case "/api/alerts/rules":
-        return handleAlertsPost(request, env);
-      case "/api/account/audit":
-        return handleAccountAuditPost(request, env);
-      case "/api/account/delete":
-        return handleAccountDelete(request, env);
-    }
-  }
-
-  if (method === "DELETE") {
-    const ruleId = routeParam(pathname, "/api/alerts/rules/");
-    if (ruleId !== null) {
-      return handleAlertsDelete(request, env, ruleId);
-    }
-  }
-
   throw new HttpError(404, "Not found.");
 }
 
@@ -227,9 +178,6 @@ export async function handleApi(request: Request, env: Env, ctx?: ExecutionConte
   } catch (error) {
     if (error instanceof HttpError) {
       return errorJson(request, env, error.status, error.message, error.headers);
-    }
-    if (error instanceof AuthError) {
-      return errorJson(request, env, 401, error.message);
     }
     const path = new URL(request.url).pathname;
     if (error instanceof DbUnavailableError) {
@@ -251,7 +199,7 @@ const MAX_RETRY_DELAY_SECONDS = 15 * 60;
 const STALE_INGEST_MS = 10 * 60_000;
 const SUPERSEDED_BY_NEXT_RUN = new Set<string>(["INGEST_SEC", "INGEST_GDELT"]);
 
-async function handleQueueBatch(batch: MessageBatch<IngestQueueMessage | PushQueueMessage>, env: Env): Promise<void> {
+async function handleQueueBatch(batch: MessageBatch<IngestQueueMessage>, env: Env): Promise<void> {
   for (const message of batch.messages) {
     const body = message.body as unknown;
     const job = (body as { job?: unknown } | null)?.job;
@@ -265,8 +213,6 @@ async function handleQueueBatch(batch: MessageBatch<IngestQueueMessage | PushQue
           continue;
         }
         await handleIngestJob(body, env);
-      } else if (isPushMessage(body)) {
-        await handlePushJob(body, env);
       } else {
         // Malformed messages can never succeed: drop them instead of retrying.
         logEvent("error", "queue_message_unsupported", { queue: batch.queue, job: String(job) });
@@ -300,7 +246,7 @@ async function handleQueueBatch(batch: MessageBatch<IngestQueueMessage | PushQue
 }
 
 async function handleScheduled(controller: ScheduledController, env: Env): Promise<void> {
-  const { ingest, push } = buildScheduledMessages(controller.cron, crypto.randomUUID());
+  const { ingest } = buildScheduledMessages(controller.cron, crypto.randomUUID());
   if (ingest.length > 0) {
     if (!env.INGEST_QUEUE) {
       logEvent("error", "scheduled_queue_missing", { queue: "INGEST_QUEUE", cron: controller.cron });
@@ -308,21 +254,14 @@ async function handleScheduled(controller: ScheduledController, env: Env): Promi
       await env.INGEST_QUEUE.sendBatch(ingest.map((body) => ({ body })));
     }
   }
-  if (push.length > 0) {
-    if (!env.PUSH_QUEUE) {
-      logEvent("error", "scheduled_queue_missing", { queue: "PUSH_QUEUE", cron: controller.cron });
-    } else {
-      await env.PUSH_QUEUE.sendBatch(push.map((body) => ({ body })));
-    }
-  }
-  logEvent("info", "scheduled_dispatch", { cron: controller.cron, ingest_jobs: ingest.length, push_jobs: push.length });
+  logEvent("info", "scheduled_dispatch", { cron: controller.cron, ingest_jobs: ingest.length });
 }
 
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContextLike): Promise<Response> {
     return handleApi(request, env, ctx);
   },
-  async queue(batch: MessageBatch<IngestQueueMessage | PushQueueMessage>, env: Env): Promise<void> {
+  async queue(batch: MessageBatch<IngestQueueMessage>, env: Env): Promise<void> {
     await handleQueueBatch(batch, env);
   },
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
@@ -330,4 +269,4 @@ export default {
   }
 };
 
-export { SecLimiterDO, EventHubDO, RateLimiterDO };
+export { SecLimiterDO, RateLimiterDO };

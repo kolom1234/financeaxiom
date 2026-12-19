@@ -1,12 +1,5 @@
 import type { CommercialStatus, FeedItemPayload } from "@ofp/shared";
-import type {
-  AlertRuleRecord,
-  Env,
-  KeyIndicatorCard,
-  NotificationEventRecord,
-  PushSubscriptionRecord,
-  SeriesObservation
-} from "../types";
+import type { Env, KeyIndicatorCard, SeriesObservation } from "../types";
 import { escapeLikePattern, withDb, type PgClient } from "./db";
 import type { FeedCursor } from "./cursor";
 import { resolveOpenSourceUrl } from "./links";
@@ -188,32 +181,6 @@ export async function queryFeed(
  * interval, SEC acceptance), so a newly inserted item can be older than items
  * already streamed and an event_time cursor would skip it.
  */
-export async function queryFeedSince(
-  env: Env,
-  input: { tab: Exclude<FeedTab, "newsindex">; sinceIso: string; limit: number }
-): Promise<Array<{ item_id: string; event_time: string; inserted_at: string }>> {
-  return withDb(env, async (client) => {
-    const result = await client.query(
-      `
-      select ci.item_id, ci.event_time, ci.created_at
-      from content_items ci
-      left join licenses l on l.license_id = ci.license_id
-      where ${tabFilter(input.tab)}
-        and coalesce(l.commercial_status, 'conditional') = 'allowed'
-        and ci.created_at > $1::timestamptz
-      order by ci.created_at asc, ci.item_id asc
-      limit $2
-      `,
-      [input.sinceIso, input.limit]
-    );
-    return (result.rows as AnyRow[]).map((row) => ({
-      item_id: String(row.item_id),
-      event_time: toIso(row.event_time),
-      inserted_at: toIso(row.created_at)
-    }));
-  });
-}
-
 function toFiniteNumber(value: unknown): number | null {
   if (value === null || value === undefined) {
     return null;
@@ -536,337 +503,38 @@ export async function queryLegal(env: Env): Promise<{ sources: AnyRow[]; license
   });
 }
 
-// ---------------------------------------------------------------------------
-// User-owned data (push subscriptions, alert rules, notifications)
-// ---------------------------------------------------------------------------
-
-function mapAlertRule(row: AnyRow): AlertRuleRecord {
-  return {
-    rule_id: String(row.rule_id),
-    user_id: String(row.user_id),
-    enabled: Boolean(row.enabled),
-    rule_type: row.rule_type as AlertRuleRecord["rule_type"],
-    rule: (row.rule as Record<string, unknown> | null) ?? {},
-    created_at: toIso(row.created_at),
-    updated_at: toIso(row.updated_at)
-  };
-}
-
-const ALERT_RULE_COLUMNS = "rule_id, user_id, enabled, rule_type, rule, created_at, updated_at";
-
-export async function listAlertRules(env: Env, userId: string): Promise<AlertRuleRecord[]> {
-  return withDb(env, async (client) => {
-    const rows = await client.query(
-      `select ${ALERT_RULE_COLUMNS} from alert_rules where user_id = $1::uuid order by created_at desc`,
-      [userId]
-    );
-    return (rows.rows as AnyRow[]).map(mapAlertRule);
-  });
-}
-
-export type SaveAlertRuleResult =
-  | { status: "saved"; rule: AlertRuleRecord }
-  | { status: "not_found" }
-  | { status: "limit_reached" };
-
-/**
- * Inserts a rule (subject to `maxRulesPerUser`) or updates the caller's own
- * rule. Updating a rule that does not exist or belongs to someone else
- * returns not_found.
- */
-export async function saveAlertRule(
-  env: Env,
-  userId: string,
-  input: Pick<AlertRuleRecord, "rule_type" | "rule" | "enabled"> & { rule_id?: string },
-  maxRulesPerUser: number
-): Promise<SaveAlertRuleResult> {
-  return withDb(env, async (client) => {
-    if (input.rule_id) {
-      const updated = await client.query(
-        `
-        update alert_rules
-        set enabled = $3, rule_type = $4, rule = $5::jsonb, updated_at = now()
-        where rule_id = $1::uuid and user_id = $2::uuid
-        returning ${ALERT_RULE_COLUMNS}
-        `,
-        [input.rule_id, userId, input.enabled, input.rule_type, JSON.stringify(input.rule)]
-      );
-      const row = updated.rows[0] as AnyRow | undefined;
-      return row ? { status: "saved", rule: mapAlertRule(row) } : { status: "not_found" };
-    }
-
-    const inserted = await client.query(
-      `
-      insert into alert_rules (user_id, enabled, rule_type, rule)
-      select $1::uuid, $2, $3, $4::jsonb
-      where (select count(*) from alert_rules where user_id = $1::uuid) < $5
-      returning ${ALERT_RULE_COLUMNS}
-      `,
-      [userId, input.enabled, input.rule_type, JSON.stringify(input.rule), maxRulesPerUser]
-    );
-    const row = inserted.rows[0] as AnyRow | undefined;
-    return row ? { status: "saved", rule: mapAlertRule(row) } : { status: "limit_reached" };
-  });
-}
-
-export async function deleteAlertRule(env: Env, userId: string, ruleId: string): Promise<boolean> {
-  return withDb(env, async (client) => {
-    const deleted = await client.query(`delete from alert_rules where rule_id = $1::uuid and user_id = $2::uuid`, [
-      ruleId,
-      userId
-    ]);
-    return (deleted.rowCount ?? 0) > 0;
-  });
-}
-
-export interface EncryptedSubscriptionInput {
-  userId: string;
-  endpointHash: string;
-  endpointEnc: string;
-  endpointIv: string;
-  p256dhEnc: string;
-  p256dhIv: string;
-  authEnc: string;
-  authIv: string;
-  filters: Record<string, unknown>;
-}
-
-/** Atomic upsert keyed by (user_id, endpoint_hash). */
-export async function upsertPushSubscription(env: Env, input: EncryptedSubscriptionInput): Promise<{ subscription_id: string }> {
-  return withDb(env, async (client) => {
-    const result = await client.query(
-      `
-      insert into push_subscriptions (
-        user_id, endpoint_hash, endpoint_enc, enc_iv, p256dh_enc, p256dh_iv, auth_enc, auth_iv, filters, last_seen_at
-      )
-      values ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, now())
-      on conflict (user_id, endpoint_hash) where endpoint_hash is not null
-      do update set
-        endpoint_enc = excluded.endpoint_enc,
-        enc_iv = excluded.enc_iv,
-        p256dh_enc = excluded.p256dh_enc,
-        p256dh_iv = excluded.p256dh_iv,
-        auth_enc = excluded.auth_enc,
-        auth_iv = excluded.auth_iv,
-        filters = excluded.filters,
-        last_seen_at = now()
-      returning subscription_id
-      `,
-      [
-        input.userId,
-        input.endpointHash,
-        input.endpointEnc,
-        input.endpointIv,
-        input.p256dhEnc,
-        input.p256dhIv,
-        input.authEnc,
-        input.authIv,
-        JSON.stringify(input.filters)
-      ]
-    );
-    return { subscription_id: String((result.rows[0] as AnyRow).subscription_id) };
-  });
-}
-
-export async function removePushSubscription(env: Env, userId: string, endpointHash: string): Promise<boolean> {
-  return withDb(env, async (client) => {
-    const deleted = await client.query(
-      `delete from push_subscriptions where user_id = $1::uuid and endpoint_hash = $2`,
-      [userId, endpointHash]
-    );
-    return (deleted.rowCount ?? 0) > 0;
-  });
-}
-
-export async function removePushSubscriptionById(env: Env, subscriptionId: string): Promise<void> {
-  await withDb(env, async (client) => {
-    await client.query(`delete from push_subscriptions where subscription_id = $1::uuid`, [subscriptionId]);
-  });
-}
-
-export interface PushTarget {
-  userId: string;
-  rules: AlertRuleRecord[];
-  subscriptions: PushSubscriptionRecord[];
-}
-
-/**
- * Users with at least one enabled rule and at least one decryptable
- * subscription, loaded in two queries (no per-user round trips).
- */
-export async function listPushTargets(env: Env): Promise<PushTarget[]> {
-  return withDb(env, async (client) => {
-    const subscriptions = await client.query(
-      `
-      select subscription_id, user_id, endpoint_hash, endpoint_enc, enc_iv, p256dh_enc, p256dh_iv,
-             auth_enc, auth_iv, filters, created_at, last_seen_at
-      from push_subscriptions ps
-      where ps.p256dh_iv is not null
-        and ps.auth_iv is not null
-        and exists (select 1 from alert_rules ar where ar.user_id = ps.user_id and ar.enabled = true)
-      `
-    );
-    const subsRows = subscriptions.rows as AnyRow[];
-    if (subsRows.length === 0) {
-      return [];
-    }
-    const userIds = [...new Set(subsRows.map((row) => String(row.user_id)))];
-    const rules = await client.query(
-      `select ${ALERT_RULE_COLUMNS} from alert_rules where enabled = true and user_id = any($1::uuid[])`,
-      [userIds]
-    );
-
-    const byUser = new Map<string, PushTarget>();
-    for (const userId of userIds) {
-      byUser.set(userId, { userId, rules: [], subscriptions: [] });
-    }
-    for (const row of rules.rows as AnyRow[]) {
-      byUser.get(String(row.user_id))?.rules.push(mapAlertRule(row));
-    }
-    for (const row of subsRows) {
-      byUser.get(String(row.user_id))?.subscriptions.push({
-        subscription_id: String(row.subscription_id),
-        user_id: String(row.user_id),
-        endpoint_hash: String(row.endpoint_hash ?? ""),
-        endpoint_enc: String(row.endpoint_enc),
-        endpoint_iv: String(row.enc_iv),
-        p256dh_enc: String(row.p256dh_enc),
-        p256dh_iv: String(row.p256dh_iv),
-        auth_enc: String(row.auth_enc),
-        auth_iv: String(row.auth_iv),
-        filters: (row.filters as Record<string, unknown> | null) ?? {},
-        created_at: toIso(row.created_at),
-        last_seen_at: row.last_seen_at ? toIso(row.last_seen_at) : undefined
-      });
-    }
-    return [...byUser.values()].filter((target) => target.rules.length > 0 && target.subscriptions.length > 0);
-  });
-}
-
-/**
- * Atomically registers a notification: at most one per (user, item) via the
- * unique index, and at most `hourlyCap` per user per rolling hour.
- * Returns null when it is a duplicate or the cap is reached.
- */
-export async function registerNotificationEvent(
-  env: Env,
-  input: { userId: string; itemId: string; payload: Record<string, unknown>; hourlyCap: number }
-): Promise<NotificationEventRecord | null> {
-  return withDb(env, async (client) => {
-    const inserted = await client.query(
-      `
-      insert into notification_events (user_id, item_id, payload, status)
-      select $1::uuid, $2::uuid, $3::jsonb, 'queued'
-      where (
-        select count(*) from notification_events
-        where user_id = $1::uuid and created_at >= now() - interval '1 hour'
-      ) < $4
-      on conflict (user_id, item_id) do nothing
-      returning notification_id, user_id, item_id, created_at, payload, status
-      `,
-      [input.userId, input.itemId, JSON.stringify(input.payload), input.hourlyCap]
-    );
-    const row = inserted.rows[0] as AnyRow | undefined;
-    if (!row) {
-      return null;
-    }
-    return {
-      notification_id: String(row.notification_id),
-      user_id: String(row.user_id),
-      item_id: String(row.item_id),
-      created_at: toIso(row.created_at),
-      payload: (row.payload as Record<string, unknown>) ?? {},
-      status: row.status as NotificationEventRecord["status"]
-    };
-  });
-}
-
-export async function setNotificationStatus(
-  env: Env,
-  notificationId: string,
-  status: NotificationEventRecord["status"],
-  error: string | null = null
-): Promise<void> {
-  await withDb(env, async (client) => {
-    await client.query(`update notification_events set status = $2, error = $3 where notification_id = $1::uuid`, [
-      notificationId,
-      status,
-      error
-    ]);
-  });
-}
-
-/** Removes every app-side record owned by the user (GDPR erasure of app data). */
-export async function deleteUserData(
-  env: Env,
-  userId: string
-): Promise<{ push_subscriptions: number; alert_rules: number; notification_events: number }> {
-  return withDb(env, async (client) => {
-    const subs = await client.query(`delete from push_subscriptions where user_id = $1::uuid`, [userId]);
-    const rules = await client.query(`delete from alert_rules where user_id = $1::uuid`, [userId]);
-    const events = await client.query(`delete from notification_events where user_id = $1::uuid`, [userId]);
-    return {
-      push_subscriptions: subs.rowCount ?? 0,
-      alert_rules: rules.rowCount ?? 0,
-      notification_events: events.rowCount ?? 0
-    };
-  });
-}
-
 export const RETENTION_BATCH_ROWS = 2_000;
 export const RETENTION_MAX_ROWS_PER_RUN = 20_000;
 
 /**
- * Retention: deletes ephemeral index items and old notification events, oldest
- * first, in small batches (each its own short statement) and at most
- * RETENTION_MAX_ROWS_PER_RUN rows per run, so a large backlog is worked off over
- * several daily runs instead of one long delete that loads the database.
+ * Retention: deletes ephemeral index items, oldest first, in small batches
+ * (each its own short statement) and at most RETENTION_MAX_ROWS_PER_RUN rows
+ * per run, so a large backlog is worked off over several daily runs instead of
+ * one long delete that loads the database.
  */
 export async function applyRetention(
   env: Env,
-  input: { gdeltDays: number; notificationDays: number; batchRows?: number; maxRowsPerRun?: number }
-): Promise<{ gdelt_items: number; notification_events: number; more: boolean }> {
+  input: { gdeltDays: number; batchRows?: number; maxRowsPerRun?: number }
+): Promise<{ gdelt_items: number; more: boolean }> {
   const batchRows = input.batchRows ?? RETENTION_BATCH_ROWS;
   const maxRows = input.maxRowsPerRun ?? RETENTION_MAX_ROWS_PER_RUN;
   return withDb(env, async (client) => {
-    const deleteBatch = async (sql: string, days: number, limit: number): Promise<number> =>
-      (await client.query(sql, [days, limit])).rowCount ?? 0;
-    const counts = { gdelt_items: 0, notification_events: 0 };
-    let budget = maxRows;
-    const steps: Array<[keyof typeof counts, string, number]> = [
-      [
-        "gdelt_items",
+    let removed = 0;
+    while (removed < maxRows) {
+      const limit = Math.min(batchRows, maxRows - removed);
+      const result = await client.query(
         `delete from content_items where item_id in (
            select item_id from content_items
            where item_type = 'gdelt_link' and event_time < now() - make_interval(days => $1)
            order by event_time limit $2)`,
-        input.gdeltDays
-      ],
-      [
-        "notification_events",
-        `delete from notification_events where notification_id in (
-           select notification_id from notification_events
-           where created_at < now() - make_interval(days => $1)
-           order by created_at limit $2)`,
-        input.notificationDays
-      ]
-    ];
-    let more = false;
-    for (const [key, sql, days] of steps) {
-      while (budget > 0) {
-        const limit = Math.min(batchRows, budget);
-        const deleted = await deleteBatch(sql, days, limit);
-        counts[key] += deleted;
-        budget -= deleted;
-        if (deleted < limit) {
-          break;
-        }
-      }
-      if (budget <= 0) {
-        more = true;
-        break;
+        [input.gdeltDays, limit]
+      );
+      const deleted = result.rowCount ?? 0;
+      removed += deleted;
+      if (deleted < limit) {
+        return { gdelt_items: removed, more: false };
       }
     }
-    return { ...counts, more };
+    return { gdelt_items: removed, more: true };
   });
 }

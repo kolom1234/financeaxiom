@@ -63,10 +63,7 @@ async function runJob(message: IngestQueueMessage, env: Env): Promise<SourceRunR
       // Retired job type; derived series are computed during ingestion.
       return [];
     case "MAINTENANCE_RETENTION": {
-      const removed = await applyRetention(env, {
-        gdeltDays: positiveInt(env.GDELT_RETENTION_DAYS, 90),
-        notificationDays: positiveInt(env.NOTIFICATION_RETENTION_DAYS, 90)
-      });
+      const removed = await applyRetention(env, { gdeltDays: positiveInt(env.GDELT_RETENTION_DAYS, 90) });
       return [{ source: "RETENTION", status: "ok", note: JSON.stringify(removed) }];
     }
     case "INGEST_GDELT":

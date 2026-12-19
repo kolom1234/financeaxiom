@@ -258,13 +258,13 @@ describe("ingestion against real Postgres", () => {
     );
     const count = async (where: string) =>
       (await db.query<{ n: number }>(`select count(*)::int as n from content_items where ${where}`)).rows[0]!.n;
-    const options = { gdeltDays: 90, notificationDays: 90, batchRows: 10, maxRowsPerRun: 20 };
+    const options = { gdeltDays: 90, batchRows: 10, maxRowsPerRun: 20 };
 
-    expect(await applyRetention(env(), options)).toEqual({ gdelt_items: 20, notification_events: 0, more: true });
+    expect(await applyRetention(env(), options)).toEqual({ gdelt_items: 20, more: true });
     // The 20 oldest (n = 6..25, n minutes before the 120-day mark) went first.
     expect(await count(`headline_generated in ('old signal 1', 'old signal 5')`)).toBe(2);
     expect(await count(`headline_generated in ('old signal 6', 'old signal 25')`)).toBe(0);
-    expect(await applyRetention(env(), options)).toEqual({ gdelt_items: 5, notification_events: 0, more: false });
+    expect(await applyRetention(env(), options)).toEqual({ gdelt_items: 5, more: false });
     expect(await count(`item_type = 'gdelt_link'`)).toBe(3);
     expect(await count(`headline_generated = 'old macro item'`)).toBe(1);
   });
