@@ -8,7 +8,6 @@ import { LegalPage } from "./routes/LegalPage";
 import { PrivacyPage } from "./routes/PrivacyPage";
 import { TermsPage } from "./routes/TermsPage";
 import { NotFoundPage } from "./routes/NotFoundPage";
-import { ConsentBanner } from "./components/ConsentBanner";
 import { DisclaimerBlock } from "./components/DisclaimerBlock";
 
 export default function App(): JSX.Element {
@@ -56,7 +55,6 @@ export default function App(): JSX.Element {
       <footer className="footer-wrap">
         <DisclaimerBlock />
       </footer>
-      <ConsentBanner />
     </div>
   );
 }

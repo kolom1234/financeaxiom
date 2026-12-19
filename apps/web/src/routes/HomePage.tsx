@@ -3,7 +3,6 @@ import type { CSSProperties, PointerEvent } from "react";
 import type { FeedItemPayload } from "@ofp/shared";
 import { getFeed, getIndicators, type FeedTab, type IndicatorCard } from "../lib/api";
 import { indicatorDelta } from "../lib/indicatorFormat";
-import { AdSlot } from "../components/AdSlot";
 import { IndicatorMatrix } from "../components/IndicatorMatrix";
 import { LicenseBadge } from "../components/LicenseBadge";
 import { RightPanelIndicators } from "../components/RightPanelIndicators";
@@ -676,8 +675,6 @@ export function HomePage(): JSX.Element {
             Showing {pageRangeStart}-{pageRangeEnd} / {activeFeed.length}
           </p>
         ) : null}
-
-        <AdSlot slotId="home-inline-1" />
       </article>
 
       <aside className="insight-column">

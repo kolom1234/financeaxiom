@@ -19,7 +19,6 @@
     "test:load:sec": "node scripts/test/load-sec.js",
     "test:release-gate": "node scripts/test/release-gate.js && npm run test:oss-notice-gate",
     "test:oss-notice-gate": "node scripts/test/oss-notice-gate.js",
-    "test:cmp-deploy": "node scripts/test/cmp-deploy-smoke.js",
     "gen:oss-notices": "node scripts/compliance/generate-third-party-notices.js",
     "db:migrate": "supabase db push",
     "db:seed": "supabase db push --include-seed"

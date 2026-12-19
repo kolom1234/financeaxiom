@@ -2,7 +2,6 @@ import { UpstreamError } from "./ingest/http";
 import { handleEntity } from "./routes/entity";
 import { handleFeed } from "./routes/feed";
 import { handleFiling } from "./routes/filing";
-import { handleGeo } from "./routes/geo";
 import { handleIndicators } from "./routes/indicators";
 import { handleLegal } from "./routes/legal";
 import { handleSeries } from "./routes/series";
@@ -16,7 +15,7 @@ import { describeError, logEvent } from "./services/log";
 import { checkRateLimit, rateLimitKey, type RateLimitConfig } from "./services/rateLimit";
 import type { Env, IngestQueueMessage } from "./types";
 
-type PublicReadScope = "feed" | "entity" | "series" | "filing" | "indicators" | "legal" | "geo";
+type PublicReadScope = "feed" | "entity" | "series" | "filing" | "indicators" | "legal";
 
 const PUBLIC_READ_RATE_LIMITS: Record<PublicReadScope, RateLimitConfig> = {
   feed: { limit: 180, windowMs: 60 * 1000 },
@@ -24,14 +23,13 @@ const PUBLIC_READ_RATE_LIMITS: Record<PublicReadScope, RateLimitConfig> = {
   series: { limit: 120, windowMs: 60 * 1000 },
   filing: { limit: 120, windowMs: 60 * 1000 },
   indicators: { limit: 180, windowMs: 60 * 1000 },
-  legal: { limit: 180, windowMs: 60 * 1000 },
-  geo: { limit: 300, windowMs: 60 * 1000 }
+  legal: { limit: 180, windowMs: 60 * 1000 }
 };
 
 /**
  * Edge cache TTL (seconds) for successful public reads. Cache hits are served
  * from the colo's Cache API without touching the rate-limiter Durable Object,
- * KV or the database. `geo` is per-visitor and never cached.
+ * KV or the database.
  */
 const PUBLIC_EDGE_CACHE_TTL: Partial<Record<PublicReadScope, number>> = {
   feed: 30,
@@ -150,8 +148,6 @@ async function routeApi(request: Request, env: Env, ctx: ExecutionContextLike | 
         return publicRead(request, env, ctx, "indicators", () => handleIndicators(request, env));
       case "/api/legal":
         return publicRead(request, env, ctx, "legal", () => handleLegal(request, env));
-      case "/api/geo":
-        return publicRead(request, env, ctx, "geo", () => handleGeo(request, env));
     }
     const entitySlug = routeParam(pathname, "/api/entity/");
     if (entitySlug !== null) {

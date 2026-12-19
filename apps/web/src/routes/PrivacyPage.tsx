@@ -1,52 +1,29 @@
-import { useConsent } from "../state/consent";
-
 export function PrivacyPage(): JSX.Element {
-  const { regionPolicy, country, usStateCode, consent, hasDecision, acceptAll, rejectAds, clearDecision } = useConsent();
-  const adsEnabled = consent.ads_nonpersonalized || consent.ads_personalized;
-  const geoLabel = usStateCode ? `${country}-${usStateCode}` : country;
-
   return (
     <section className="page-wrap">
       <article className="glass-panel card-stack">
         <h1>Privacy</h1>
-        <p>Effective date: 2026-02-20.</p>
+        <p>Effective date: 2026-12-19.</p>
         <p>
-          We process account authentication data through Supabase Auth, encrypted push subscription keys for alerts,
-          and consent preferences used for ad loading controls.
+          Open Finance Pulse is a public data dashboard. There are no accounts or sign-in, and the site sets no
+          cookies, stores nothing about you in your browser, and loads no advertising, analytics or tracking scripts.
         </p>
-        <p>Push subscription endpoint/keys are encrypted at rest using AES-GCM before storage.</p>
-        <p>Account activity audit events are retained for 30 days server-side and up to 20 events in local browser storage.</p>
-        <p>EU/UK/CH ad scripts remain blocked before consent, and US state privacy regions require valid privacy signals.</p>
+        <h2>Request data</h2>
         <p>
-          Data rights requests (access, correction, deletion, objection, consent withdrawal) can be submitted via{" "}
+          The site and its API are served by Cloudflare. Like any web host, Cloudflare processes the request data your
+          browser sends (such as your IP address) to deliver and protect the service. We use the IP address only to
+          rate-limit API requests, in a short-lived counter that expires within minutes, and do not combine it with
+          other data.
+        </p>
+        <h2>Discontinued features</h2>
+        <p>
+          Accounts, alert rules and push notifications were discontinued in December 2026. If you had an account, you
+          can ask us to delete any remaining data.
+        </p>
+        <h2>Requests and contact</h2>
+        <p>
+          Privacy requests (access, correction, deletion, objection) can be sent to{" "}
           <a href="mailto:contact@financeaxiom.com">contact@financeaxiom.com</a>.
-        </p>
-        <p>
-          We respond based on applicable law and may request account verification before fulfilling sensitive requests.
-        </p>
-      </article>
-
-      <article className="glass-panel card-stack">
-        <h2>Consent Controls</h2>
-        <p>
-          Region policy: <strong>{regionPolicy}</strong> ({geoLabel})
-        </p>
-        <p>
-          Current ad consent: <strong>{adsEnabled ? "enabled" : "disabled"}</strong> {hasDecision ? "(saved)" : "(not decided)"}
-        </p>
-        <div className="consent-actions">
-          <button type="button" className="btn btn-primary" onClick={acceptAll}>
-            Accept All
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={rejectAds}>
-            Reject Ads
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={clearDecision}>
-            Reset Decision
-          </button>
-        </div>
-        <p className="muted-copy">
-          Resetting decision clears stored consent preferences and returns ad script loading to blocked-by-default mode.
         </p>
       </article>
     </section>
