@@ -92,21 +92,11 @@ function createMockRateLimiterNamespace(): NonNullable<Env["RATE_LIMITER_DO"]> {
   } as unknown as NonNullable<Env["RATE_LIMITER_DO"]>;
 }
 
-function base64Key32(): string {
-  const bytes = new Uint8Array(32);
-  bytes.fill(7);
-  return Buffer.from(bytes).toString("base64");
-}
-
 export function createMockEnv(overrides: Partial<Env> = {}): Env {
   return {
     OFP_KV: new MemoryKV() as unknown as Env["OFP_KV"],
     RATE_LIMITER_DO: createMockRateLimiterNamespace(),
-    TEST_AUTH_BYPASS: "1",
-    SUPABASE_ANON_KEY: "test-anon-key",
-    AUTH_ALLOWED_REDIRECT_ORIGINS: "http://localhost",
     ALLOW_MEMORY_READ_FALLBACK: "1",
-    PUSH_DATA_ENC_KEY: base64Key32(),
     SEC_USER_AGENT: "OpenFinancePulse contact@example.com",
     ...overrides
   };

@@ -1,8 +1,8 @@
 THIRD_PARTY_NOTICES
 
-Generated at (UTC): 2026-12-17T18:37:21.027Z
+Generated at (UTC): 2026-12-19T12:44:53.480Z
 Source lockfile: package-lock.json
-Lockfile SHA256: 39f04c5c87052b6c3e4afe055890e5ccb4b9e7dfd8eebb9f03ec49a457c27bc9
+Lockfile SHA256: 71a9f888e07f464867668ff0309407c42e48721794de86503beebd29781b67b5
 
 This file lists third-party npm packages and declared licenses from package-lock metadata.
 Validate notice/source-offer obligations against your actual distribution model.
@@ -615,10 +615,6 @@ Validate notice/source-offer obligations against your actual distribution model.
   License: MIT
   Resolved: https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz
 
-@supabase/auth-js@2.95.3
-  License: MIT
-  Resolved: https://registry.npmjs.org/@supabase/auth-js/-/auth-js-2.95.3.tgz
-
 @supabase/cli-darwin-arm64@2.122.1
   License: MIT
   Resolved: https://registry.npmjs.org/@supabase/cli-darwin-arm64/-/cli-darwin-arm64-2.122.1.tgz
@@ -650,26 +646,6 @@ Validate notice/source-offer obligations against your actual distribution model.
 @supabase/cli-windows-x64@2.122.1
   License: MIT
   Resolved: https://registry.npmjs.org/@supabase/cli-windows-x64/-/cli-windows-x64-2.122.1.tgz
-
-@supabase/functions-js@2.95.3
-  License: MIT
-  Resolved: https://registry.npmjs.org/@supabase/functions-js/-/functions-js-2.95.3.tgz
-
-@supabase/postgrest-js@2.95.3
-  License: MIT
-  Resolved: https://registry.npmjs.org/@supabase/postgrest-js/-/postgrest-js-2.95.3.tgz
-
-@supabase/realtime-js@2.95.3
-  License: MIT
-  Resolved: https://registry.npmjs.org/@supabase/realtime-js/-/realtime-js-2.95.3.tgz
-
-@supabase/storage-js@2.95.3
-  License: MIT
-  Resolved: https://registry.npmjs.org/@supabase/storage-js/-/storage-js-2.95.3.tgz
-
-@supabase/supabase-js@2.95.3
-  License: MIT
-  Resolved: https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-2.95.3.tgz
 
 @types/babel__core@7.20.5
   License: MIT
@@ -715,10 +691,6 @@ Validate notice/source-offer obligations against your actual distribution model.
   License: MIT
   Resolved: https://registry.npmjs.org/@types/pg/-/pg-8.16.0.tgz
 
-@types/phoenix@1.6.7
-  License: MIT
-  Resolved: https://registry.npmjs.org/@types/phoenix/-/phoenix-1.6.7.tgz
-
 @types/prop-types@15.7.15
   License: MIT
   Resolved: https://registry.npmjs.org/@types/prop-types/-/prop-types-15.7.15.tgz
@@ -730,10 +702,6 @@ Validate notice/source-offer obligations against your actual distribution model.
 @types/react-dom@18.3.7
   License: MIT
   Resolved: https://registry.npmjs.org/@types/react-dom/-/react-dom-18.3.7.tgz
-
-@types/ws@8.18.1
-  License: MIT
-  Resolved: https://registry.npmjs.org/@types/ws/-/ws-8.18.1.tgz
 
 @types/yargs@17.0.24
   License: MIT
@@ -1135,10 +1103,6 @@ humanize-ms@1.2.1
   License: MIT
   Resolved: https://registry.npmjs.org/humanize-ms/-/humanize-ms-1.2.1.tgz
 
-iceberg-js@0.8.1
-  License: MIT
-  Resolved: https://registry.npmjs.org/iceberg-js/-/iceberg-js-0.8.1.tgz
-
 ignore@7.0.5
   License: MIT
   Resolved: https://registry.npmjs.org/ignore/-/ignore-7.0.5.tgz
@@ -1158,10 +1122,6 @@ is-glob@4.0.3
 isexe@2.0.0
   License: ISC
   Resolved: https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz
-
-jose@5.10.0
-  License: MIT
-  Resolved: https://registry.npmjs.org/jose/-/jose-5.10.0.tgz
 
 js-tokens@4.0.0
   License: MIT

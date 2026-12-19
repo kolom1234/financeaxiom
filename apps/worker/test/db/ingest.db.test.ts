@@ -1,10 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index";
 import { handleIngestJob } from "../../src/ingest/queue";
-import { ingestGdelt } from "../../src/ingest/sources/gdelt";
-import { withDb } from "../../src/services/db";
-import { applyRetention } from "../../src/services/postgres";
-import { TRACKED_COMPANIES } from "../../src/ingest/trackedCompanies";
 import { createMockEnv } from "../helpers/mockEnv";
 import { resetTestDb, testDb } from "../helpers/pgDb";
 import type { Env, IngestQueueMessage } from "../../src/types";
@@ -191,7 +187,7 @@ describe("ingestion against real Postgres", () => {
     expect(delays).toEqual([60]);
   });
 
-  it("queue: SEC/GDELT messages older than 10 minutes are acknowledged without running; macro jobs still run", async () => {
+  it("queue: stale SEC messages and messages of removed jobs (GDELT) are acknowledged without running; macro jobs still run", async () => {
     mockUpstream({ "https://api.bls.gov/": () => new Response("upstream down", { status: 503 }) });
     const outcomes: string[] = [];
     const stale = new Date(Date.now() - 20 * 60_000);
@@ -213,11 +209,11 @@ describe("ingestion against real Postgres", () => {
       } as any,
       env()
     );
-    // No SEC/GDELT upstream call was made (mockUpstream throws on unexpected hosts, which would be a retry).
+    // No SEC or GDELT upstream call was made (mockUpstream throws on unexpected hosts, which would be a retry).
     expect(outcomes).toEqual(["ack:INGEST_SEC", "ack:INGEST_GDELT", "retry:INGEST_MACRO"]);
   });
 
-  it("queue: failures the next run covers (SEC/GDELT) or that are not transient (BLS quota) are acknowledged, not retried", async () => {
+  it("queue: failures the next run covers (SEC) or that are not transient (BLS quota) are acknowledged, not retried", async () => {
     mockUpstream({
       "https://data.sec.gov/submissions/": () => new Response("unavailable", { status: 500 }),
       "https://api.bls.gov/": () => Response.json({ status: "REQUEST_NOT_PROCESSED", message: ["daily threshold reached"] })
@@ -237,36 +233,6 @@ describe("ingestion against real Postgres", () => {
       env()
     );
     expect(outcomes).toEqual(["ack:INGEST_SEC", "ack:INGEST_MACRO"]);
-  });
-
-  it("retention: deletes expired GDELT items oldest first in bounded batches, keeping everything else", async () => {
-    const db = testDb();
-    await db.query(`delete from content_items where item_type = 'gdelt_link'`);
-    await db.query(
-      `insert into content_items (item_type, event_time, headline_generated, source_id, license_id, meta, dedupe_key)
-       select 'gdelt_link', now() - make_interval(days => 120, mins => n), 'old signal ' || n, s.source_id, s.default_license_id,
-              jsonb_build_object('run_id', 'r'), 'gdelt:retention-test:old-' || n
-       from sources s, generate_series(1, 25) n where s.name = 'GDELT'
-       union all
-       select 'gdelt_link', now() - make_interval(hours => n), 'new signal ' || n, s.source_id, s.default_license_id,
-              jsonb_build_object('run_id', 'r'), 'gdelt:retention-test:new-' || n
-       from sources s, generate_series(1, 3) n where s.name = 'GDELT'
-       union all
-       select 'macro_update', now() - interval '400 days', 'old macro item', s.source_id, s.default_license_id,
-              jsonb_build_object('run_id', 'r'), 'macro:retention-test:old'
-       from sources s where s.name = 'ECB'`
-    );
-    const count = async (where: string) =>
-      (await db.query<{ n: number }>(`select count(*)::int as n from content_items where ${where}`)).rows[0]!.n;
-    const options = { gdeltDays: 90, notificationDays: 90, batchRows: 10, maxRowsPerRun: 20 };
-
-    expect(await applyRetention(env(), options)).toEqual({ gdelt_items: 20, notification_events: 0, more: true });
-    // The 20 oldest (n = 6..25, n minutes before the 120-day mark) went first.
-    expect(await count(`headline_generated in ('old signal 1', 'old signal 5')`)).toBe(2);
-    expect(await count(`headline_generated in ('old signal 6', 'old signal 25')`)).toBe(0);
-    expect(await applyRetention(env(), options)).toEqual({ gdelt_items: 5, notification_events: 0, more: false });
-    expect(await count(`item_type = 'gdelt_link'`)).toBe(3);
-    expect(await count(`headline_generated = 'old macro item'`)).toBe(1);
   });
 
   it("BEA: stores Table 1.1.1 growth rates as published, and skips explicitly without a key", async () => {
@@ -293,6 +259,31 @@ describe("ingestion against real Postgres", () => {
       { obs_date: "2026-01-01", value_num: 1.4, value_raw: "1.4" },
       { obs_date: "2026-04-01", value_num: 3, value_raw: "3.0" }
     ]);
+  });
+
+  it("FRB: stores the H.15 rates and one macro_update item per period (no longer a fact_flash), without rewriting it", async () => {
+    const html = `<table>
+      <tr><th id="col1" class="colhead">2026<br>Dec<br>16</th><th id="col2" class="colhead">2026<br>Dec<br>17</th></tr>
+      <tr><th id="r1">Federal funds (effective)</th><td headers="r1 col1">&nbsp;4.14&nbsp;</td><td headers="r1 col2">&nbsp;4.13&nbsp;</td></tr>
+      <tr><th id="r2"> 10-year </th><td headers="r2 col1">&nbsp;4.98&nbsp;</td><td headers="r2 col2">&nbsp;4.99&nbsp;</td></tr>
+    </table>`;
+    mockUpstream({ "https://www.federalreserve.gov/": () => new Response(html) });
+    await handleIngestJob(macro("FRB"), env());
+    const item = async () =>
+      (
+        await testDb().query<{ item_type: string; is_breaking: boolean; summary: string; v: string; n: number }>(
+          `select item_type, is_breaking, summary_generated as summary, xmin::text as v, count(*) over ()::int as n
+           from content_items where dedupe_key = 'macro:frb:2026-12-17'`
+        )
+      ).rows;
+    const [first] = await item();
+    expect(first).toMatchObject({ item_type: "macro_update", is_breaking: false, n: 1 });
+    expect(first!.summary).toContain("Fed funds 4.13%");
+    expect((await observations("US_TREASURY_10Y")).map((row) => row.value_raw)).toEqual(["4.98", "4.99"]);
+
+    await handleIngestJob({ ...macro("FRB"), run_id: "run-FRB-2" }, env());
+    const [second] = await item();
+    expect(second!.v).toBe(first!.v);
   });
 
   it("ECB: applies official revisions, keeps the previous value in the revision log, and recomputes derived YoY", async () => {
@@ -329,7 +320,7 @@ describe("ingestion against real Postgres", () => {
     expect(revisions.rows).toEqual([{ previous_value_raw: "123.00", new_value_raw: "123.60" }]);
   });
 
-  it("SEC: reconciles recent filings with their acceptance time, flags only recent ones as breaking, links the issuer", async () => {
+  it("SEC: reconciles recent filings with their acceptance time, links the issuer, and leaves unchanged rows untouched", async () => {
     const now = Date.now();
     const iso = (offsetHours: number) => new Date(now - offsetHours * 3_600_000).toISOString();
     const submissions = {
@@ -347,7 +338,18 @@ describe("ingestion against real Postgres", () => {
     const spy = mockUpstream({ "https://data.sec.gov/submissions/": () => Response.json(submissions) });
     const job: IngestQueueMessage = { job: "INGEST_SEC", run_id: "run-sec", params: { cik: "0001045810" } };
     await handleIngestJob(job, env());
-    await handleIngestJob(job, env()); // second poll must not re-date or duplicate
+    const versions = async () =>
+      (
+        await testDb().query<{ v: string }>(
+          `select string_agg(x, ',' order by x) as v from (
+             select 'c:' || (meta->>'accession') || ':' || xmin::text as x from content_items where item_type = 'sec_filing'
+             union all select 'f:' || accession || ':' || xmin::text from filings
+             union all select 'e:' || slug || ':' || xmin::text from entities where slug = 'nvidia') t`
+        )
+      ).rows[0]!.v;
+    const afterFirstPoll = await versions();
+    await handleIngestJob({ ...job, run_id: "run-sec-2" }, env()); // second poll must not re-date, duplicate or rewrite
+    expect(await versions()).toBe(afterFirstPoll);
 
     expect((spy.mock.calls[0]![1] as RequestInit & { headers: Record<string, string> }).headers["user-agent"]).toMatch(/@/);
     const items = await testDb().query<{ accession: string; event_time: Date; is_breaking: boolean; linked: string[] }>(
@@ -356,8 +358,8 @@ describe("ingestion against real Postgres", () => {
        from content_items ci where ci.item_type = 'sec_filing' order by ci.event_time desc`
     );
     expect(items.rows.map((row) => [row.accession, row.event_time.toISOString(), row.is_breaking, row.linked])).toEqual([
-      ["0001045810-26-000101", iso(1), true, ["nvidia", "sec"]],
-      ["0001045810-26-000100", iso(5), true, ["nvidia", "sec"]],
+      ["0001045810-26-000101", iso(1), false, ["nvidia", "sec"]],
+      ["0001045810-26-000100", iso(5), false, ["nvidia", "sec"]],
       ["0001045810-26-000099", iso(240), false, ["nvidia", "sec"]]
     ]);
   });
@@ -407,78 +409,5 @@ describe("ingestion against real Postgres", () => {
       ["0001045810-26-000110", iso(5), 1],
       ["0001045810-26-000111", iso(2), 1]
     ]);
-  });
-
-  it("GDELT: uses a 24h timespan, drops the in-progress interval, dates items by interval end, de-duplicates", async () => {
-    const timeline = {
-      timeline: [
-        {
-          series: "Article Count",
-          data: [
-            { date: "20261105T000000Z", value: 40 },
-            { date: "20261105T001500Z", value: 52 },
-            { date: "20261105T003000Z", value: 3 } // still accumulating: must be ignored
-          ]
-        }
-      ]
-    };
-    const spy = mockUpstream({ "https://api.gdeltproject.org/": () => Response.json(timeline) });
-    const companies = TRACKED_COMPANIES.slice(0, 2);
-    const sleeps: number[] = [];
-    const run = () =>
-      withDb(env(), (client) => ingestGdelt({ client, env: env(), runId: "run-gdelt" }, { companies, sleep: async (ms) => void sleeps.push(ms) }));
-    await run();
-    await run();
-
-    expect(String(spy.mock.calls[0]![0])).toContain("timespan=24h");
-    expect(sleeps.every((ms) => ms >= 5000)).toBe(true);
-    const rows = await testDb().query<{ headline_generated: string; event_time: Date; meta: Record<string, unknown> }>(
-      "select headline_generated, event_time, meta from content_items where item_type = 'gdelt_link' and meta->>'run_id' = 'run-gdelt' order by headline_generated"
-    );
-    expect(rows.rows).toHaveLength(2);
-    expect(rows.rows[0]!.headline_generated).toBe("Apple index activity (15-minute): 52 articles +12 vs previous");
-    expect(rows.rows[0]!.event_time.toISOString()).toBe("2026-11-05T00:15:00.000Z");
-    expect(rows.rows[0]!.meta.mention_count).toBe(52);
-  });
-
-  it("GDELT: the job fails only when every tracked company failed", async () => {
-    mockUpstream({ "https://api.gdeltproject.org/": () => new Response("upstream error", { status: 500 }) });
-    await expect(
-      withDb(env(), (client) =>
-        ingestGdelt({ client, env: env(), runId: "run-down" }, { companies: TRACKED_COMPANIES.slice(0, 2), sleep: async () => undefined })
-      )
-    ).rejects.toThrow(/all 2 tracked companies failed/);
-  });
-
-  it("GDELT: stops the run at the first throttle response instead of retrying every company", async () => {
-    for (const throttle of [() => new Response("rate limited", { status: 429 }), () => new Response("Please limit requests to one every 5 seconds")]) {
-      vi.restoreAllMocks();
-      const spy = mockUpstream({ "https://api.gdeltproject.org/": throttle });
-      const result = await withDb(env(), (client) =>
-        ingestGdelt({ client, env: env(), runId: "run-throttled" }, { companies: TRACKED_COMPANIES.slice(0, 3), sleep: async () => undefined })
-      );
-      expect(spy).toHaveBeenCalledTimes(1); // one attempt, no further companies
-      expect(result.note).toBe("failures=1 no_data=0 stopped=throttled skipped=2");
-    }
-  });
-
-  it("GDELT: stops when the run budget is spent, so runs cannot pile up behind each other", async () => {
-    let clock = 0;
-    const spy = mockUpstream({ "https://api.gdeltproject.org/": () => new Response("upstream error", { status: 500 }) });
-    const result = await withDb(env(), (client) =>
-      ingestGdelt(
-        { client, env: env(), runId: "run-budget" },
-        {
-          companies: TRACKED_COMPANIES.slice(0, 3),
-          now: () => clock,
-          budgetMs: 4 * 60_000,
-          sleep: async () => {
-            clock += 5 * 60_000; // a slow upstream: the first spacing already exceeds the budget
-          }
-        }
-      )
-    );
-    expect(spy).toHaveBeenCalledTimes(2);
-    expect(result.note).toBe("failures=2 no_data=0 stopped=budget skipped=1");
   });
 });

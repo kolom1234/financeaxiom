@@ -12,7 +12,7 @@ import type { Env } from "../types";
 const PAGE_SIZE = 20;
 
 const FeedQuerySchema = z.object({
-  tab: z.enum(["breaking", "filings", "macro", "newsindex"]).default("breaking"),
+  tab: z.enum(["latest", "filings", "macro"]).default("latest"),
   query: z
     .string()
     .max(160, "must be 160 characters or fewer")

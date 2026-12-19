@@ -91,15 +91,6 @@ export function parseCsv(text: string): string[][] {
     .map(parseCsvLine);
 }
 
-/** Parses a CSV with a header row into objects keyed by column name. */
-export function parseCsvRecords(text: string): Array<Record<string, string>> {
-  const [header, ...rows] = parseCsv(text);
-  if (!header) {
-    return [];
-  }
-  return rows.map((columns) => Object.fromEntries(header.map((name, index) => [name.trim(), columns[index] ?? ""])));
-}
-
 export function sortByObsDate<T extends { obsDate: string }>(rows: T[]): T[] {
   return [...rows].sort((a, b) => a.obsDate.localeCompare(b.obsDate));
 }

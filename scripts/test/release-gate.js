@@ -5,8 +5,6 @@
  *      license exposure, GDELT attribution, raw-value preservation, RLS),
  *   2. the real-Postgres API/ingest suites,
  * plus configuration checks that cannot be expressed as unit tests.
- * Monetization readiness (ads.txt / sellers.json) is reported as a warning,
- * not a pass, while no seller is configured.
  */
 const { spawnSync } = require("child_process");
 const fs = require("fs");
@@ -56,18 +54,6 @@ report(
 // Production seed must not contain sample (fabricated) content.
 const seed = read("supabase/seed.sql");
 report(!/insert into (content_items|series_observations|filings)\b/i.test(seed), "seed.sql contains reference data only (no sample content)");
-
-// Monetization readiness: informative only.
-const adsLines = read("apps/web/public/ads.txt")
-  .split(/\r?\n/)
-  .map((line) => line.trim())
-  .filter((line) => line && !line.startsWith("#"));
-const sellers = JSON.parse(read("apps/web/public/sellers.json")).sellers ?? [];
-if (adsLines.length === 0 || sellers.length === 0) {
-  console.warn("[WARN] Monetization not configured: ads.txt has no seller lines and/or sellers.json has no sellers.");
-} else {
-  console.log(`[INFO] ads.txt seller lines: ${adsLines.length}, sellers.json entries: ${sellers.length}`);
-}
 
 if (failures > 0) {
   console.error(`Release gate failed (${failures} check(s)).`);

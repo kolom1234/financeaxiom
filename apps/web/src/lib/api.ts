@@ -1,7 +1,7 @@
-import type { ApiEnvelope, FeedItemPayload, RegionPolicy } from "@ofp/shared";
+import type { ApiEnvelope, FeedItemPayload } from "@ofp/shared";
 import { API_BASE } from "./apiBase";
 
-export type FeedTab = "breaking" | "filings" | "macro" | "newsindex";
+export type FeedTab = "latest" | "filings" | "macro";
 
 export interface EnvelopeMeta {
   generated_at: string;
@@ -30,14 +30,6 @@ export interface IndicatorCard {
   sparkline: number[];
   source: { name: string; policy_url?: string };
   license: { code?: string; commercial_status?: string; attribution_text: string; disclaimer_text?: string };
-}
-
-export interface GeoPayload {
-  country: string;
-  us_state_code: string | null;
-  us_state_privacy_required: boolean;
-  region_policy: RegionPolicy;
-  location_known?: boolean;
 }
 
 /**
@@ -177,18 +169,6 @@ export async function getIndicators(): Promise<IndicatorsResult> {
   const result = await fetchEnvelope<{ cards: Array<Partial<IndicatorCard> & Record<string, unknown>> }>("/api/indicators/key", { cards: [] });
   const cards = Array.isArray(result.data.cards) ? result.data.cards.map(normalizeIndicatorCard) : [];
   return { cards, meta: result.meta, stale: result.stale, error: result.error, asOf: result.asOf };
-}
-
-/**
- * Visitor region for consent purposes. If it cannot be determined, the
- * strictest policy (EU/UK/CH: prior consent + TCF signal) is applied.
- */
-export async function getGeo(): Promise<GeoPayload> {
-  const result = await fetchEnvelope<GeoPayload | null>("/api/geo", null);
-  if (result.stale || !result.data) {
-    return { country: "XX", us_state_code: null, us_state_privacy_required: false, region_policy: "EU_UK_CH", location_known: false };
-  }
-  return result.data;
 }
 
 export type LoadState<T> = { status: "ok"; data: T } | { status: "not_found" } | { status: "error"; message: string };

@@ -84,7 +84,7 @@ export async function fetchText(
 }
 
 /**
- * Fetches JSON. A 200 response with a non-JSON body (e.g. GDELT's plain-text
+ * Fetches JSON. A 200 response with a non-JSON body (e.g. a plain-text
  * "Please limit requests..." throttle notice) is an UpstreamError; it is
  * retryable when it looks like throttling.
  */

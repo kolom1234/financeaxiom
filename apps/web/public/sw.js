@@ -1,35 +1,15 @@
-/* FinanceAxiom service worker: displays Web Push notifications (no caching). */
+/*
+ * Retired service worker. It used to show Web Push notifications; push alerts
+ * were removed. Browsers that still have it registered fetch this file on their
+ * next update check, and it unregisters itself. Keep it served at /sw.js for a
+ * while so those registrations go away.
+ */
 "use strict";
 
-function safeLink(value) {
-  try {
-    const url = new URL(value, self.location.origin);
-    return url.protocol === "https:" || url.origin === self.location.origin ? url.toString() : "/";
-  } catch {
-    return "/";
-  }
-}
-
-self.addEventListener("push", (event) => {
-  let data = {};
-  try {
-    data = event.data ? event.data.json() : {};
-  } catch {
-    data = { body: event.data ? event.data.text() : "" };
-  }
-  const title = typeof data.title === "string" && data.title ? data.title.slice(0, 120) : "FinanceAxiom alert";
-  const body = [data.body, data.attribution_footer].filter((part) => typeof part === "string" && part).join("\n");
-  event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      tag: typeof data.item_id === "string" ? data.item_id : undefined,
-      data: { link: safeLink(data.link || "/") }
-    })
-  );
+self.addEventListener("install", () => {
+  self.skipWaiting();
 });
 
-self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const link = (event.notification.data && event.notification.data.link) || "/";
-  event.waitUntil(self.clients.openWindow(link));
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.registration.unregister());
 });

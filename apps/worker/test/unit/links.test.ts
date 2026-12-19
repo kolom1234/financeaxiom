@@ -1,76 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { resolveOpenSourceUrl } from "../../src/services/links";
+import { normalizeHttpUrl, withOpenSourceLinks } from "../../src/services/links";
 
-describe("resolveOpenSourceUrl", () => {
-  it("returns direct urls for valid http links", () => {
-    expect(
-      resolveOpenSourceUrl({
-        externalUrl: "https://example.com/article",
-        itemType: "sec_filing",
-        headline: "SEC filing",
-        entities: []
-      })
-    ).toBe("https://example.com/article");
+describe("normalizeHttpUrl", () => {
+  it("returns valid http(s) links", () => {
+    expect(normalizeHttpUrl("https://www.sec.gov/Archives/edgar/data/1045810/x.htm")).toBe("https://www.sec.gov/Archives/edgar/data/1045810/x.htm");
+    expect(normalizeHttpUrl("  http://example.com/path  ")).toBe("http://example.com/path");
   });
 
-  it("builds fallback gdelt search when legacy home url exists", () => {
-    const resolved = resolveOpenSourceUrl({
-      externalUrl: "https://www.gdeltproject.org",
-      itemType: "gdelt_link",
-      headline: "NVIDIA index activity (10-minute)",
-      entities: []
-    });
-    expect(resolved).toBe(
-      "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=5"
-    );
+  it("rejects empty values, about:blank and non-http schemes", () => {
+    for (const value of [null, undefined, "", "   ", "about:blank", "javascript:alert(1)", "data:text/html,x", "ftp://example.com/", "not a url"]) {
+      expect(normalizeHttpUrl(value)).toBeNull();
+    }
   });
+});
 
-  it("builds fallback gdelt search from headline", () => {
-    const resolved = resolveOpenSourceUrl({
-      externalUrl: "about:blank",
-      itemType: "gdelt_link",
-      headline: "NVIDIA mentions spike",
-      entities: []
-    });
-    expect(resolved).toBe(
-      "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=5"
-    );
-  });
-
-  it("normalizes legacy gdelt api URL to maxrecords=5", () => {
-    const resolved = resolveOpenSourceUrl({
-      externalUrl:
-        "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=20",
-      itemType: "gdelt_link",
-      headline: "NVIDIA index activity",
-      entities: []
-    });
-    expect(resolved).toBe(
-      "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=5"
-    );
-  });
-
-  it("normalizes gdelt API URLs with trailing slash path", () => {
-    const resolved = resolveOpenSourceUrl({
-      externalUrl: "https://api.gdeltproject.org/api/v2/doc/doc/?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=20",
-      itemType: "gdelt_link",
-      headline: "NVIDIA index activity",
-      entities: []
-    });
-    expect(resolved).toBe(
-      "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=5"
-    );
-  });
-
-  it("builds fallback gdelt search from entity name when headline missing", () => {
-    const resolved = resolveOpenSourceUrl({
-      externalUrl: "https://www.gdeltproject.org/",
-      itemType: "gdelt_link",
-      headline: "mentions spike",
-      entities: [{ name: "NVIDIA", slug: "nvidia" }]
-    });
-    expect(resolved).toBe(
-      "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=5"
-    );
+describe("withOpenSourceLinks", () => {
+  it("normalises every item's outbound link", () => {
+    const base = {
+      item_type: "sec_filing" as const,
+      event_time: "2026-12-01T00:00:00Z",
+      headline: "Filing",
+      entities: [],
+      source: { name: "SEC EDGAR", policy_url: "" },
+      license: { code: "SEC_EDGAR", commercial_status: "allowed" as const, attribution_text: "" }
+    };
+    const items = withOpenSourceLinks([
+      { ...base, item_id: "a", external_url: "https://www.sec.gov/x" },
+      { ...base, item_id: "b", external_url: "javascript:alert(1)" }
+    ]);
+    expect(items.map((item) => item.external_url)).toEqual(["https://www.sec.gov/x", null]);
   });
 });
