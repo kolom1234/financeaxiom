@@ -261,6 +261,31 @@ describe("ingestion against real Postgres", () => {
     ]);
   });
 
+  it("FRB: stores the H.15 rates and one macro_update item per period (no longer a fact_flash), without rewriting it", async () => {
+    const html = `<table>
+      <tr><th id="col1" class="colhead">2026<br>Dec<br>16</th><th id="col2" class="colhead">2026<br>Dec<br>17</th></tr>
+      <tr><th id="r1">Federal funds (effective)</th><td headers="r1 col1">&nbsp;4.14&nbsp;</td><td headers="r1 col2">&nbsp;4.13&nbsp;</td></tr>
+      <tr><th id="r2"> 10-year </th><td headers="r2 col1">&nbsp;4.98&nbsp;</td><td headers="r2 col2">&nbsp;4.99&nbsp;</td></tr>
+    </table>`;
+    mockUpstream({ "https://www.federalreserve.gov/": () => new Response(html) });
+    await handleIngestJob(macro("FRB"), env());
+    const item = async () =>
+      (
+        await testDb().query<{ item_type: string; is_breaking: boolean; summary: string; v: string; n: number }>(
+          `select item_type, is_breaking, summary_generated as summary, xmin::text as v, count(*) over ()::int as n
+           from content_items where dedupe_key = 'macro:frb:2026-12-17'`
+        )
+      ).rows;
+    const [first] = await item();
+    expect(first).toMatchObject({ item_type: "macro_update", is_breaking: false, n: 1 });
+    expect(first!.summary).toContain("Fed funds 4.13%");
+    expect((await observations("US_TREASURY_10Y")).map((row) => row.value_raw)).toEqual(["4.98", "4.99"]);
+
+    await handleIngestJob({ ...macro("FRB"), run_id: "run-FRB-2" }, env());
+    const [second] = await item();
+    expect(second!.v).toBe(first!.v);
+  });
+
   it("ECB: applies official revisions, keeps the previous value in the revision log, and recomputes derived YoY", async () => {
     const csv = (overrides: Record<string, string> = {}) => {
       const lines = ["KEY,FREQ,REF_AREA,ADJUSTMENT,ICP_ITEM,DATA_PROVIDER,ICP_SUFFIX,TIME_PERIOD,OBS_VALUE"];
@@ -295,7 +320,7 @@ describe("ingestion against real Postgres", () => {
     expect(revisions.rows).toEqual([{ previous_value_raw: "123.00", new_value_raw: "123.60" }]);
   });
 
-  it("SEC: reconciles recent filings with their acceptance time, flags only recent ones as breaking, links the issuer", async () => {
+  it("SEC: reconciles recent filings with their acceptance time, links the issuer, and leaves unchanged rows untouched", async () => {
     const now = Date.now();
     const iso = (offsetHours: number) => new Date(now - offsetHours * 3_600_000).toISOString();
     const submissions = {
@@ -313,7 +338,18 @@ describe("ingestion against real Postgres", () => {
     const spy = mockUpstream({ "https://data.sec.gov/submissions/": () => Response.json(submissions) });
     const job: IngestQueueMessage = { job: "INGEST_SEC", run_id: "run-sec", params: { cik: "0001045810" } };
     await handleIngestJob(job, env());
-    await handleIngestJob(job, env()); // second poll must not re-date or duplicate
+    const versions = async () =>
+      (
+        await testDb().query<{ v: string }>(
+          `select string_agg(x, ',' order by x) as v from (
+             select 'c:' || (meta->>'accession') || ':' || xmin::text as x from content_items where item_type = 'sec_filing'
+             union all select 'f:' || accession || ':' || xmin::text from filings
+             union all select 'e:' || slug || ':' || xmin::text from entities where slug = 'nvidia') t`
+        )
+      ).rows[0]!.v;
+    const afterFirstPoll = await versions();
+    await handleIngestJob({ ...job, run_id: "run-sec-2" }, env()); // second poll must not re-date, duplicate or rewrite
+    expect(await versions()).toBe(afterFirstPoll);
 
     expect((spy.mock.calls[0]![1] as RequestInit & { headers: Record<string, string> }).headers["user-agent"]).toMatch(/@/);
     const items = await testDb().query<{ accession: string; event_time: Date; is_breaking: boolean; linked: string[] }>(
@@ -322,8 +358,8 @@ describe("ingestion against real Postgres", () => {
        from content_items ci where ci.item_type = 'sec_filing' order by ci.event_time desc`
     );
     expect(items.rows.map((row) => [row.accession, row.event_time.toISOString(), row.is_breaking, row.linked])).toEqual([
-      ["0001045810-26-000101", iso(1), true, ["nvidia", "sec"]],
-      ["0001045810-26-000100", iso(5), true, ["nvidia", "sec"]],
+      ["0001045810-26-000101", iso(1), false, ["nvidia", "sec"]],
+      ["0001045810-26-000100", iso(5), false, ["nvidia", "sec"]],
       ["0001045810-26-000099", iso(240), false, ["nvidia", "sec"]]
     ]);
   });

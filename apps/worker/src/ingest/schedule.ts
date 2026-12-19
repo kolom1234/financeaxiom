@@ -4,7 +4,8 @@ import { MACRO_SOURCES } from "./types";
 
 /** Cron expressions must match apps/worker/wrangler.toml [triggers]. */
 export const CRON = {
-  sec: "*/2 * * * *",
+  /** Every tracked issuer every 10 minutes: one paced submissions request each. */
+  sec: "*/10 * * * *",
   macro: "0 */3 * * *"
 } as const;
 

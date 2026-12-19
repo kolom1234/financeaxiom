@@ -16,7 +16,7 @@ enabled = true
 
 [triggers]
 # Must match CRON in src/ingest/schedule.ts (enforced by test/unit/scheduler.test.ts).
-crons = ["*/2 * * * *", "0 */3 * * *"]
+crons = ["*/10 * * * *", "0 */3 * * *"]
 
 [vars]
 ALLOWED_ORIGINS = "https://financeaxiom.com,https://www.financeaxiom.com,https://open-finance-pulse.pages.dev"

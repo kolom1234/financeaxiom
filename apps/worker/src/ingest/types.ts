@@ -6,4 +6,4 @@ export const ALLOWED_INGEST_JOBS: IngestQueueMessage["job"][] = [
   "RECOMPUTE_DERIVED"
 ];
 
-export const MACRO_SOURCES: MacroSource[] = ["BLS", "EIA", "ECB", "FRB", "BEA", "EUROSTAT", "OECD", "WORLD_BANK"];
+export const MACRO_SOURCES: MacroSource[] = ["BLS", "EIA", "ECB", "FRB", "BEA"];

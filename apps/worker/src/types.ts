@@ -97,7 +97,8 @@ export interface FilingRecord {
   meta: Record<string, unknown>;
 }
 
-export type MacroSource = "BLS" | "EIA" | "ECB" | "FRB" | "BEA" | "EUROSTAT" | "OECD" | "WORLD_BANK";
+/** Conditional-license sources (Eurostat, OECD, World Bank) are no longer fetched: their data could never be shown. */
+export type MacroSource = "BLS" | "EIA" | "ECB" | "FRB" | "BEA";
 
 export interface IngestQueueMessage {
   /**

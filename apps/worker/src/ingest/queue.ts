@@ -3,7 +3,6 @@ import { logEvent } from "../services/log";
 import type { Env, IngestQueueMessage, MacroSource } from "../types";
 import { ingestBea } from "./sources/bea";
 import { ingestBls } from "./sources/bls";
-import { ingestEurostat, ingestOecd, ingestWorldBank } from "./sources/conditional";
 import { ingestEcb } from "./sources/ecb";
 import { ingestEia } from "./sources/eia";
 import { ingestFrb } from "./sources/frb";
@@ -16,10 +15,7 @@ const MACRO_RUNNERS: Record<MacroSource, (ctx: IngestContext) => Promise<SourceR
   EIA: ingestEia,
   ECB: ingestEcb,
   FRB: ingestFrb,
-  BEA: ingestBea,
-  EUROSTAT: ingestEurostat,
-  OECD: ingestOecd,
-  WORLD_BANK: ingestWorldBank
+  BEA: ingestBea
 };
 
 export function isIngestMessage(input: unknown): input is IngestQueueMessage {

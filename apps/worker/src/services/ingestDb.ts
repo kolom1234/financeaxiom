@@ -42,7 +42,7 @@ export interface UpsertSeriesInput {
 }
 
 export interface UpsertContentItemInput {
-  itemType: "sec_filing" | "macro_update" | "fact_flash" | "analysis";
+  itemType: "sec_filing" | "macro_update";
   eventTime: string;
   headline: string;
   summary?: string | null;
@@ -158,6 +158,12 @@ export async function upsertEntity(client: PgClient, input: UpsertEntityInput): 
       meta = coalesce(excluded.meta, entities.meta),
       cik = coalesce(excluded.cik, entities.cik),
       updated_at = now()
+    where (entities.entity_type, entities.name, entities.primary_ticker, entities.tickers, entities.exchanges, entities.meta, entities.cik)
+      is distinct from (
+        excluded.entity_type, excluded.name,
+        coalesce(excluded.primary_ticker, entities.primary_ticker), coalesce(excluded.tickers, entities.tickers),
+        coalesce(excluded.exchanges, entities.exchanges), coalesce(excluded.meta, entities.meta), coalesce(excluded.cik, entities.cik)
+      )
     returning entity_id
   `,
     [
@@ -171,7 +177,12 @@ export async function upsertEntity(client: PgClient, input: UpsertEntityInput): 
       input.cik ?? null
     ]
   );
-  return result.rows[0].entity_id as string;
+  if (result.rows[0]) {
+    return result.rows[0].entity_id as string;
+  }
+  // Unchanged row: the guarded upsert wrote nothing and returned nothing.
+  const existing = await client.query(`select entity_id from entities where slug = $1`, [input.slug]);
+  return existing.rows[0].entity_id as string;
 }
 
 export async function upsertSeries(client: PgClient, input: UpsertSeriesInput): Promise<string> {
@@ -196,6 +207,11 @@ export async function upsertSeries(client: PgClient, input: UpsertSeriesInput): 
       origin_url = excluded.origin_url,
       raw_locked = excluded.raw_locked,
       updated_at = now()
+    where (series.title, series.geo, series.frequency, series.units, series.derivation, series.license_id, series.origin_url, series.raw_locked)
+      is distinct from (
+        excluded.title, excluded.geo, excluded.frequency, excluded.units,
+        excluded.derivation, excluded.license_id, excluded.origin_url, excluded.raw_locked
+      )
     returning series_id
   `,
     [
@@ -213,7 +229,15 @@ export async function upsertSeries(client: PgClient, input: UpsertSeriesInput): 
     ]
   );
 
-  return result.rows[0].series_id as string;
+  if (result.rows[0]) {
+    return result.rows[0].series_id as string;
+  }
+  // Unchanged row: the guarded upsert wrote nothing and returned nothing.
+  const existing = await client.query(
+    `select series_id from series where source_id = $1 and series_code = $2 and is_derived = $3`,
+    [input.sourceId, input.seriesCode, input.isDerived]
+  );
+  return existing.rows[0].series_id as string;
 }
 
 /** Stored `derivation.method` of a derived series; `undefined` when the series does not exist yet. */
@@ -268,7 +292,12 @@ export async function getExistingObservations(
   return existing;
 }
 
-/** Upserts all observations of a series in one statement. */
+/**
+ * Upserts all observations of a series in one statement. Rows whose value is
+ * unchanged are not rewritten (each run re-reads the whole published window),
+ * so `fetched_at` is the time the stored value last changed. Returns the
+ * number of inserted or changed rows.
+ */
 export async function upsertSeriesObservations(
   client: PgClient,
   seriesId: string,
@@ -288,6 +317,8 @@ export async function upsertSeriesObservations(
       value_num = excluded.value_num,
       source_hash = coalesce(excluded.source_hash, series_observations.source_hash),
       fetched_at = now()
+    where (series_observations.value_raw, series_observations.value_num, series_observations.source_hash)
+      is distinct from (excluded.value_raw, excluded.value_num, coalesce(excluded.source_hash, series_observations.source_hash))
   `,
     [
       seriesId,
@@ -339,7 +370,9 @@ export async function recordObservationRevisions(
  * Atomic upsert keyed by (source_id, dedupe_key). On conflict the descriptive
  * fields are refreshed; `event_time` changes only when the caller supplies the
  * publisher's authoritative time, so an already-known item cannot be re-dated
- * to "now" and resurface as new.
+ * to "now" and resurface as new. A row is rewritten only when something other
+ * than meta.run_id changed: sources re-read their whole window on every run,
+ * and rewriting unchanged rows only bloats the table.
  */
 export async function upsertContentItem(
   client: PgClient,
@@ -364,6 +397,15 @@ export async function upsertContentItem(
       is_breaking = excluded.is_breaking,
       region = excluded.region,
       meta = excluded.meta
+    where (
+        case when $12 then excluded.event_time else content_items.event_time end,
+        excluded.item_type, excluded.headline_generated, excluded.summary_generated, excluded.external_url,
+        excluded.license_id, excluded.is_breaking, excluded.region, excluded.meta - 'run_id'
+      ) is distinct from (
+        content_items.event_time,
+        content_items.item_type, content_items.headline_generated, content_items.summary_generated, content_items.external_url,
+        content_items.license_id, content_items.is_breaking, content_items.region, content_items.meta - 'run_id'
+      )
     returning item_id, (xmax = 0) as inserted
   `,
     [
@@ -381,8 +423,16 @@ export async function upsertContentItem(
       input.authoritativeEventTime ?? false
     ]
   );
-  const row = result.rows[0] as Record<string, unknown>;
-  return { itemId: String(row.item_id), inserted: Boolean(row.inserted) };
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  if (row) {
+    return { itemId: String(row.item_id), inserted: Boolean(row.inserted) };
+  }
+  // Unchanged row: the guarded upsert wrote nothing and returned nothing.
+  const existing = await client.query(
+    `select item_id from content_items where source_id = $1 and dedupe_key = $2`,
+    [input.sourceId, input.dedupeKey]
+  );
+  return { itemId: String((existing.rows[0] as Record<string, unknown>).item_id), inserted: false };
 }
 
 export async function upsertFiling(
@@ -416,6 +466,10 @@ export async function upsertFiling(
       sec_url = excluded.sec_url,
       meta = excluded.meta,
       fetched_at = now()
+    where (filings.cik, filings.company_name, filings.form_type, filings.filed_at, filings.accepted_at, filings.sec_url, filings.meta - 'run_id')
+      is distinct from (
+        excluded.cik, excluded.company_name, excluded.form_type, excluded.filed_at, excluded.accepted_at, excluded.sec_url, excluded.meta - 'run_id'
+      )
   `,
     [
       input.accession,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import worker from "../../src/index";
 import { CRON, buildScheduledMessages } from "../../src/ingest/schedule";
+import { TRACKED_COMPANIES } from "../../src/ingest/trackedCompanies";
 import { createMockEnv } from "../helpers/mockEnv";
 import type { Env, IngestQueueMessage } from "../../src/types";
 import { readFileSync } from "node:fs";
@@ -17,16 +18,19 @@ function controller(cron: string): any {
 }
 
 describe("scheduled cron dispatch", () => {
-  it("enqueues SEC jobs for tracked issuers on the 2-minute cron only", async () => {
+  it("enqueues one SEC job per tracked issuer on the 10-minute cron", async () => {
     const ingest = new MockQueue<IngestQueueMessage>();
     const env = createMockEnv({ INGEST_QUEUE: ingest as unknown as Env["INGEST_QUEUE"] });
     await worker.scheduled(controller(CRON.sec), env);
-    expect(ingest.messages).toEqual([expect.objectContaining({ job: "INGEST_SEC", params: { cik: "0001045810" } })]);
+    expect(ingest.messages.every((message) => message.job === "INGEST_SEC")).toBe(true);
+    expect(ingest.messages.map((message) => message.params.cik)).toEqual(TRACKED_COMPANIES.map((company) => company.cik));
+    expect(ingest.messages).toHaveLength(10);
   });
 
   it("enqueues one message per macro source on the 3-hour cron (no retired RECOMPUTE_DERIVED)", async () => {
     const { ingest } = buildScheduledMessages(CRON.macro, "run");
-    expect(ingest.map((message) => message.params.source)).toEqual(["BLS", "EIA", "ECB", "FRB", "BEA", "EUROSTAT", "OECD", "WORLD_BANK"]);
+    // Conditional-license sources (Eurostat, OECD, World Bank) are no longer fetched.
+    expect(ingest.map((message) => message.params.source)).toEqual(["BLS", "EIA", "ECB", "FRB", "BEA"]);
     expect(ingest.every((message) => message.job === "INGEST_MACRO")).toBe(true);
   });
 

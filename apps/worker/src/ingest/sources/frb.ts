@@ -59,14 +59,14 @@ export async function ingestFrb(ctx: IngestContext): Promise<SourceRunResult> {
   const latestTen = latestPoint(tenYear);
   const period = [latestFed?.obsDate, latestTen?.obsDate].filter((value): value is string => Boolean(value)).sort().pop()!;
   await persistContentItem(ctx.client, {
-    itemType: "fact_flash",
+    itemType: "macro_update",
     eventTime: new Date().toISOString(),
     headline: "Federal Reserve Board rates snapshot updated",
     summary: `Fed funds ${latestFed?.valueNum ?? "n/a"}% · US 10Y ${latestTen?.valueNum ?? "n/a"}% (as of ${period})`,
     externalUrl: H15_URL,
     sourceId: source.sourceId,
     licenseId,
-    isBreaking: true,
+    isBreaking: false,
     region: "US",
     meta: { series: ["US_FEDFUNDS", "US_TREASURY_10Y"], period, run_id: ctx.runId },
     dedupeKey: `macro:frb:${period}`
