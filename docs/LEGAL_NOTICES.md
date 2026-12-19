@@ -2,17 +2,25 @@
 
 ## Source Policies
 
-- FRED Legal: https://fred.stlouisfed.org/legal/
-- GDELT Terms: https://www.gdeltproject.org/about.html
+Sources in use:
+
 - SEC EDGAR access: https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data
+- BLS: https://www.bls.gov/developers/
+- BEA: https://apps.bea.gov/API/docs/index.htm
+- EIA: https://www.eia.gov/opendata/
+- Federal Reserve Board data: https://www.federalreserve.gov/data.htm
 - ECB reuse policy: https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html
+
+Blocked: FRED (https://fred.stlouisfed.org/legal/) is never ingested or displayed.
+
+No longer used since 2026-12 (public data dashboard scope), kept for the record:
+
+- GDELT Terms: https://www.gdeltproject.org/about.html
 - Eurostat copyright: https://ec.europa.eu/eurostat/help/copyright-notice
 - OECD terms: https://www.oecd.org/en/about/terms-conditions.html
-- OECD open policy: https://www.oecd.org/en/about/oecd-open-by-default-policy.html
 - World Bank licenses: https://datacatalog.worldbank.org/public-licenses
-- World Bank dataset terms: https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets
-- Google EU user consent policy: https://support.google.com/adsense/answer/7670013
-- Google CMP requirements: https://support.google.com/adsense/answer/13554116
+- Google EU user consent policy and CMP requirements (ads were never enabled and are removed):
+  https://support.google.com/adsense/answer/7670013, https://support.google.com/adsense/answer/13554116
 
 ## OSS Notices
 
