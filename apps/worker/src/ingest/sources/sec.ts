@@ -9,8 +9,6 @@ import type { IngestContext, SourceRunResult } from "./types";
 
 /** How many of the most recent filings are reconciled per run. */
 export const SEC_RECENT_FILINGS = 20;
-/** Filings accepted within this window are flagged as breaking (push-eligible). */
-const BREAKING_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 interface SecSubmissions {
   name?: string;
@@ -110,7 +108,7 @@ export async function ingestSec(ctx: IngestContext, cikInput: string): Promise<S
       externalUrl: secUrl,
       sourceId: source.sourceId,
       licenseId,
-      isBreaking: now - Date.parse(eventTime) <= BREAKING_WINDOW_MS,
+      isBreaking: false,
       region: "US",
       meta: { accession: filing.accession, cik, form_type: filing.formType, run_id: ctx.runId },
       dedupeKey: `sec:${filing.accession}`,

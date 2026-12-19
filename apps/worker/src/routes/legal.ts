@@ -12,10 +12,6 @@ const CACHE_TTL_SECONDS = 300;
 
 const STATEMENTS = [
   {
-    code: "GDELT_ATTRIBUTION",
-    text: "GDELT citation and link are mandatory and displayed in feed/legal."
-  },
-  {
     code: "SEC_FAIR_ACCESS",
     text: "SEC requests are rate limited (<=10 rps) with declared User-Agent."
   },

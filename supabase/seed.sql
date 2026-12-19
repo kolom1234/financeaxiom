@@ -196,6 +196,7 @@ insert into licenses (
 on conflict (code) do nothing;
 
 with l as (select code, license_id from licenses)
+-- GDELT and the conditional-license sources are registered but inactive (not ingested since 2026-12, see migration 0008).
 insert into sources (name, homepage_url, docs_url, default_license_id, ingestion_rules, active)
 values
 (
@@ -204,7 +205,7 @@ values
   'https://www.gdeltproject.org/about.html',
   (select license_id from l where code = 'GDELT'),
   '{"metadata_only":true,"publisher_content_blocked":true}'::jsonb,
-  true
+  false
 ),
 (
   'SEC EDGAR',
@@ -260,7 +261,7 @@ values
   'https://ec.europa.eu/eurostat/help/copyright-notice',
   (select license_id from l where code = 'EUROSTAT_CONDITIONAL'),
   '{"geo_filter":"EU_EA_EFTA_CANDIDATE"}'::jsonb,
-  true
+  false
 ),
 (
   'OECD',
@@ -268,7 +269,7 @@ values
   'https://www.oecd.org/en/about/terms-conditions.html',
   (select license_id from l where code = 'OECD_CONDITIONAL'),
   '{"default_gate":"conditional"}'::jsonb,
-  true
+  false
 ),
 (
   'World Bank',
@@ -276,7 +277,7 @@ values
   'https://datacatalog.worldbank.org/public-licenses',
   (select license_id from l where code = 'WORLD_BANK_CONDITIONAL'),
   '{"default_gate":"conditional"}'::jsonb,
-  true
+  false
 )
 on conflict (name) do nothing;
 

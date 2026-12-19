@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index";
-import { handlePushJob } from "../../src/push/queue";
 import { upsertContentItem } from "../../src/services/ingestDb";
 import { createMockEnv } from "../helpers/mockEnv";
 import { migrationFiles, resetTestDb, setDbConnectFailure, testDb } from "../helpers/pgDb";
-import { createBrowserSubscription, vapidEnv } from "../helpers/push";
 import type { Env } from "../../src/types";
 
 vi.mock("pg", async () => (await import("../helpers/pgDb")).pgModuleMock());
@@ -71,7 +69,7 @@ describe("API against real Postgres (all migrations + seed)", () => {
 
     it("returns 503 with CORS headers and a request id when the database is unreachable", async () => {
       setDbConnectFailure(true);
-      const response = await call(dbEnv(), "/api/feed?tab=breaking");
+      const response = await call(dbEnv(), "/api/feed?tab=latest");
       expect(response.status).toBe(503);
       expect(response.headers.get("access-control-allow-origin")).toBe(ORIGIN);
       expect(response.headers.get("x-request-id")).toBeTruthy();
@@ -83,11 +81,11 @@ describe("API against real Postgres (all migrations + seed)", () => {
     it("paginates with a keyset cursor without duplicates when new items arrive", async () => {
       const db = testDb();
       await db.exec("delete from content_items");
-      const { sourceId, licenseId } = await sourceAndLicense("GDELT");
+      const { sourceId, licenseId } = await sourceAndLicense("SEC EDGAR");
       const client = { query: (sql: string, params?: unknown[]) => db.query(sql, params).then((r) => ({ rows: r.rows as any[], rowCount: r.affectedRows || r.rows.length })) };
       for (let index = 0; index < 25; index += 1) {
         await upsertContentItem(client as any, {
-          itemType: "gdelt_link",
+          itemType: "sec_filing",
           eventTime: new Date(Date.UTC(2026, 10, 1, 0, index)).toISOString(),
           headline: `Item ${index}`,
           sourceId,
@@ -100,14 +98,14 @@ describe("API against real Postgres (all migrations + seed)", () => {
       }
 
       const env = dbEnv();
-      const page1 = await call(env, "/api/feed?tab=breaking");
+      const page1 = await call(env, "/api/feed?tab=latest");
       expect(page1.status).toBe(200);
       expect(page1.body.data.items).toHaveLength(20);
       expect(page1.body.data.next_cursor).toBeTruthy();
 
       // A newer item arrives between page requests (offset pagination would shift and duplicate).
       await upsertContentItem(client as any, {
-        itemType: "gdelt_link",
+        itemType: "sec_filing",
         eventTime: new Date(Date.UTC(2026, 10, 2)).toISOString(),
         headline: "Newest",
         sourceId,
@@ -118,7 +116,7 @@ describe("API against real Postgres (all migrations + seed)", () => {
         dedupeKey: "test:newest"
       });
 
-      const page2 = await call(env, `/api/feed?tab=breaking&cursor=${page1.body.data.next_cursor}`);
+      const page2 = await call(env, `/api/feed?tab=latest&cursor=${page1.body.data.next_cursor}`);
       expect(page2.body.data.items).toHaveLength(5);
       expect(page2.body.data.next_cursor).toBeNull();
       const ids = [...page1.body.data.items, ...page2.body.data.items].map((item: { item_id: string }) => item.item_id);
@@ -127,9 +125,9 @@ describe("API against real Postgres (all migrations + seed)", () => {
 
     it("treats LIKE wildcards in the search query literally", async () => {
       const env = dbEnv();
-      const all = await call(env, "/api/feed?tab=breaking&query=Item");
+      const all = await call(env, "/api/feed?tab=latest&query=Item");
       expect(all.body.data.items.length).toBeGreaterThan(0);
-      const wildcard = await call(env, `/api/feed?tab=breaking&query=${encodeURIComponent("%")}`);
+      const wildcard = await call(env, `/api/feed?tab=latest&query=${encodeURIComponent("%")}`);
       expect(wildcard.body.data.items).toHaveLength(0);
     });
 
@@ -160,7 +158,7 @@ describe("API against real Postgres (all migrations + seed)", () => {
     });
   });
 
-  describe("deploy-window and stream regressions", () => {
+  describe("deploy-window regressions", () => {
     it("keys rows written by the previous worker (meta-only dedupe key) so the new upsert does not duplicate them", async () => {
       const db = testDb();
       const { sourceId, licenseId } = await sourceAndLicense("SEC EDGAR");
@@ -187,28 +185,13 @@ describe("API against real Postgres (all migrations + seed)", () => {
       expect(rows.rows).toHaveLength(1);
     });
 
-    it("streams items by insert time, including items whose source time is older than the cursor", async () => {
-      const { queryFeedSince } = await import("../../src/services/postgres");
-      const db = testDb();
-      const { sourceId, licenseId } = await sourceAndLicense("SEC EDGAR");
-      const cursor = new Date().toISOString();
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      await db.query(
-        `insert into content_items (item_type, event_time, headline_generated, source_id, license_id, is_breaking, region, meta, dedupe_key)
-         values ('sec_filing', '2026-01-01T00:00:00Z', 'accepted long ago, inserted now', $1, $2, true, 'US', '{}', 'stream:test')`,
-        [sourceId, licenseId]
-      );
-      const rows = await queryFeedSince(dbEnv(), { tab: "breaking", sinceIso: cursor, limit: 20 });
-      expect(rows.map((row) => row.event_time)).toContain("2026-01-01T00:00:00.000Z");
-    });
-
     it("accepts the previous API's numeric cursor as an offset", async () => {
       const env = dbEnv();
-      const first = await call(env, "/api/feed?tab=breaking");
-      const legacy = await call(env, "/api/feed?tab=breaking&cursor=1");
+      const first = await call(env, "/api/feed?tab=latest");
+      const legacy = await call(env, "/api/feed?tab=latest&cursor=1");
       expect(legacy.status).toBe(200);
       expect(legacy.body.data.items[0]?.item_id).toBe(first.body.data.items[1]?.item_id);
-      expect((await call(env, "/api/feed?tab=breaking&cursor=5000")).status).toBe(400);
+      expect((await call(env, "/api/feed?tab=latest&cursor=5000")).status).toBe(400);
     });
   });
 
@@ -257,97 +240,6 @@ describe("API against real Postgres (all migrations + seed)", () => {
       const series = await call(dbEnv(), "/api/series/LEVEL_WEEKLY?from=2026-01-01");
       expect(series.status).toBe(200);
       expect(series.body.data.observations.map((obs: { obs_date: string }) => obs.obs_date)).toEqual(["2026-10-30", "2026-11-06"]);
-    });
-  });
-
-  describe("alert rules", () => {
-    it("validates input, scopes updates to the owner, enforces the cap and supports delete", async () => {
-      const env = dbEnv();
-      const invalid = await call(env, "/api/alerts/rules", { method: "POST", user: USER_A, body: JSON.stringify({ enabled: true, rule_type: "bogus", rule: {} }) });
-      expect(invalid.status).toBe(400);
-
-      const created = await call(env, "/api/alerts/rules", {
-        method: "POST",
-        user: USER_A,
-        body: JSON.stringify({ enabled: true, rule_type: "ticker", rule: { ticker: "nvda" } })
-      });
-      expect(created.status).toBe(201);
-      expect(created.body.data.rule.rule).toEqual({ ticker: "NVDA" });
-      const ruleId = created.body.data.rule.rule_id;
-
-      const hijack = await call(env, "/api/alerts/rules", {
-        method: "POST",
-        user: USER_B,
-        body: JSON.stringify({ rule_id: ruleId, enabled: false, rule_type: "breaking", rule: {} })
-      });
-      expect(hijack.status).toBe(404);
-
-      await testDb().query(
-        "insert into alert_rules (user_id, rule_type, rule) select $1, 'breaking', '{}'::jsonb from generate_series(1, 49)",
-        [USER_A]
-      );
-      const overCap = await call(env, "/api/alerts/rules", { method: "POST", user: USER_A, body: JSON.stringify({ enabled: true, rule_type: "macro", rule: {} }) });
-      expect(overCap.status).toBe(409);
-
-      expect((await call(env, `/api/alerts/rules/${ruleId}`, { method: "DELETE", user: USER_B })).status).toBe(404);
-      expect((await call(env, `/api/alerts/rules/${ruleId}`, { method: "DELETE", user: USER_A })).status).toBe(200);
-      await testDb().query("delete from alert_rules where user_id = $1", [USER_A]);
-    });
-  });
-
-  describe("push", () => {
-    it("stores one IV per field, delivers via the fanout, de-duplicates, and deletes gone subscriptions", async () => {
-      const env = dbEnv(await vapidEnv());
-      const subscription = await createBrowserSubscription();
-      const subscribed = await call(env, "/api/push/subscribe", { method: "POST", user: USER_A, body: JSON.stringify(subscription) });
-      expect(subscribed.status).toBe(200);
-      // Re-subscribing the same endpoint updates in place (unique user+endpoint).
-      await call(env, "/api/push/subscribe", { method: "POST", user: USER_A, body: JSON.stringify(subscription) });
-
-      const stored = await testDb().query<{ enc_iv: string; p256dh_iv: string; auth_iv: string }>(
-        "select enc_iv, p256dh_iv, auth_iv from push_subscriptions where user_id = $1",
-        [USER_A]
-      );
-      expect(stored.rows).toHaveLength(1);
-      const ivs = stored.rows[0]!;
-      expect(new Set([ivs.enc_iv, ivs.p256dh_iv, ivs.auth_iv]).size).toBe(3);
-
-      await call(env, "/api/alerts/rules", { method: "POST", user: USER_A, body: JSON.stringify({ enabled: true, rule_type: "breaking", rule: {} }) });
-      const sent: string[] = [];
-      const message = { job: "PUSH_FANOUT_BREAKING" as const, run_id: "db-run", params: { limit: 3 } };
-      const first = await handlePushJob(message, env, {
-        send: async (sub) => {
-          expect(sub).toEqual({ endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth });
-          sent.push(sub.endpoint);
-          return { outcome: "delivered", status: 201 };
-        }
-      });
-      expect(first.delivered).toBe(3);
-      const second = await handlePushJob(message, env, { send: async () => ({ outcome: "delivered", status: 201 }) });
-      expect(second.delivered).toBe(0);
-      const statuses = await testDb().query<{ status: string }>("select status from notification_events where user_id = $1", [USER_A]);
-      expect(statuses.rows.map((row) => row.status)).toEqual(["sent", "sent", "sent"]);
-
-      await testDb().exec("delete from notification_events");
-      await handlePushJob(message, env, { send: async () => ({ outcome: "gone", status: 410 }) });
-      const remaining = await testDb().query("select 1 from push_subscriptions where user_id = $1", [USER_A]);
-      expect(remaining.rows).toHaveLength(0);
-    });
-  });
-
-  describe("account deletion", () => {
-    it("erases the caller's app data only", async () => {
-      const env = dbEnv();
-      await testDb().exec("delete from alert_rules");
-      await call(env, "/api/alerts/rules", { method: "POST", user: USER_A, body: JSON.stringify({ enabled: true, rule_type: "macro", rule: {} }) });
-      await call(env, "/api/alerts/rules", { method: "POST", user: USER_B, body: JSON.stringify({ enabled: true, rule_type: "macro", rule: {} }) });
-      expect((await call(env, "/api/account/delete", { method: "POST", user: USER_A, body: JSON.stringify({}) })).status).toBe(400);
-      const deleted = await call(env, "/api/account/delete", { method: "POST", user: USER_A, body: JSON.stringify({ confirm: "DELETE" }) });
-      expect(deleted.status).toBe(200);
-      expect(deleted.body.data.deleted.alert_rules).toBe(1);
-      expect(deleted.body.data.auth_account_deleted).toBe(false);
-      const left = await testDb().query<{ user_id: string }>("select user_id from alert_rules");
-      expect(left.rows.map((row) => row.user_id)).toEqual([USER_B]);
     });
   });
 

@@ -3,11 +3,11 @@ export function TermsPage(): JSX.Element {
     <section className="page-wrap">
       <article className="glass-panel card-stack">
         <h1>Terms</h1>
-        <p>Effective date: 2026-02-20.</p>
+        <p>Effective date: 2026-12-19.</p>
         <h2>Service Scope</h2>
         <p>
-          Open Finance Pulse provides metadata-based market signals, official statistics summaries, and links to
-          official source pages.
+          Open Finance Pulse is a public data dashboard of official statistics and SEC filing metadata, with links to
+          the official source pages.
         </p>
         <h2>Not Investment Advice</h2>
         <p>
@@ -29,9 +29,9 @@ export function TermsPage(): JSX.Element {
           Features, data coverage, and source availability may change without notice due to technical, policy, or
           licensing constraints.
         </p>
-        <h2>Privacy and Consent</h2>
+        <h2>Privacy</h2>
         <p>
-          Data processing and consent controls are described on the Privacy page and in `docs/PRIVACY.md`.
+          How request data is handled is described on the <a href="/privacy">Privacy</a> page.
         </p>
         <h2>Contact</h2>
         <p>

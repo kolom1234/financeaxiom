@@ -1,24 +1,13 @@
 import type {
-  AlertRuleRecord,
   EntityRecord,
   FilingRecord,
   InternalContentItem,
   KeyIndicatorCard,
   LicenseRecord,
-  NotificationEventRecord,
-  PushSubscriptionRecord,
   SeriesRecord,
   SourceRecord
 } from "../types";
 import type { FeedItemPayload } from "@ofp/shared";
-
-function nowIso(): string {
-  return new Date().toISOString();
-}
-
-function newId(): string {
-  return crypto.randomUUID();
-}
 
 type SampleIndicator = Omit<KeyIndicatorCard, "series_code" | "yoy" | "change" | "change_unit" | "is_derived"> & {
   is_derived?: boolean;
@@ -45,9 +34,6 @@ function toIndicatorCard(sample: SampleIndicator): KeyIndicatorCard {
 }
 
 const MAX_FALLBACK_CONTENT_ITEMS = 500;
-const MAX_FALLBACK_PUSH_SUBSCRIPTIONS = 2000;
-const MAX_FALLBACK_ALERT_RULES = 2000;
-const MAX_FALLBACK_NOTIFICATION_EVENTS = 5000;
 
 function trimToMax<T>(list: T[], max: number): void {
   if (list.length <= max) {
@@ -59,7 +45,7 @@ function trimToMax<T>(list: T[], max: number): void {
 /**
  * In-memory SAMPLE data for local development and tests only.
  * Never served in production: reads use it only when no database is configured
- * and ALLOW_MEMORY_READ_FALLBACK=1, writes only when TEST_AUTH_BYPASS=1.
+ * and ALLOW_MEMORY_READ_FALLBACK=1.
  */
 export class MemoryStore {
   private static singleton?: MemoryStore;
@@ -71,9 +57,6 @@ export class MemoryStore {
   readonly keyIndicators: KeyIndicatorCard[];
   readonly series: SeriesRecord[];
   readonly filings: FilingRecord[];
-  readonly pushSubscriptions: PushSubscriptionRecord[] = [];
-  readonly alertRules: AlertRuleRecord[] = [];
-  readonly notificationEvents: NotificationEventRecord[] = [];
 
   static get(): MemoryStore {
     if (!MemoryStore.singleton) {
@@ -85,15 +68,6 @@ export class MemoryStore {
   private constructor() {
     const lastReviewed = "2026-02-16T00:00:00Z";
     this.licenses = [
-      {
-        code: "GDELT",
-        name: "GDELT Project Terms",
-        policy_url: "https://www.gdeltproject.org/about.html",
-        commercial_status: "allowed",
-        attribution_text: "Index data: GDELT (citation + link).",
-        disclaimer_text: "Publisher content is not hosted on this site.",
-        last_reviewed_at: lastReviewed
-      },
       {
         code: "SEC_EDGAR",
         name: "SEC EDGAR Fair Access",
@@ -152,12 +126,6 @@ export class MemoryStore {
 
     this.sources = [
       {
-        source_id: "src-gdelt",
-        name: "GDELT",
-        policy_url: "https://www.gdeltproject.org/about.html",
-        default_license_code: "GDELT"
-      },
-      {
         source_id: "src-sec",
         name: "SEC EDGAR",
         policy_url: "https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data",
@@ -197,30 +165,6 @@ export class MemoryStore {
 
     const now = Date.now();
     this.contentItems = [
-      {
-        item_id: "itm-gdelt-1",
-        item_type: "gdelt_link",
-        event_time: new Date(now - 1000 * 60 * 10).toISOString(),
-        headline_generated: "NVIDIA index activity (10-minute): 84 mentions",
-        summary_generated: "Detected via index metadata. Open original sources for full coverage.",
-        external_url: "https://api.gdeltproject.org/api/v2/doc/doc?query=NVIDIA&mode=artlist&format=html&sort=datedesc&maxrecords=5",
-        source_name: "GDELT",
-        source_policy_url: "https://www.gdeltproject.org/about.html",
-        license_code: "GDELT",
-        commercial_status: "allowed",
-        attribution_text: "Index data: GDELT (citation + link).",
-        disclaimer_text: "Publisher content is not hosted on this site.",
-        entity_slugs: ["nvidia"],
-        is_breaking: true,
-        region: "GLOBAL",
-        meta: {
-          query: "NVIDIA",
-          mention_count: 84,
-          source_count: 3,
-          window: "6h",
-          score: 0.84
-        }
-      },
       {
         item_id: "itm-sec-1",
         item_type: "sec_filing",
@@ -485,17 +429,15 @@ export class MemoryStore {
     };
   }
 
-  listFeed(tab: "breaking" | "filings" | "macro" | "newsindex", query?: string, region?: string): FeedItemPayload[] {
+  listFeed(tab: "latest" | "filings" | "macro", query?: string, region?: string): FeedItemPayload[] {
     const byTab = this.contentItems.filter((item) => {
       switch (tab) {
-        case "breaking":
-          return item.is_breaking;
+        case "latest":
+          return item.item_type === "sec_filing" || item.item_type === "macro_update" || item.item_type === "fact_flash";
         case "filings":
-          return item.item_type === "sec_filing" || item.item_type === "fact_flash";
+          return item.item_type === "sec_filing";
         case "macro":
-          return item.item_type === "macro_update";
-        case "newsindex":
-          return item.item_type === "gdelt_link";
+          return item.item_type === "macro_update" || item.item_type === "fact_flash";
       }
     });
 
@@ -546,171 +488,6 @@ export class MemoryStore {
 
   getFiling(accession: string): FilingRecord | undefined {
     return this.filings.find((filing) => filing.accession === accession);
-  }
-
-  upsertPushSubscription(record: Omit<PushSubscriptionRecord, "subscription_id" | "created_at">): PushSubscriptionRecord {
-    const existing = this.pushSubscriptions.find(
-      (item) => item.user_id === record.user_id && item.endpoint_hash === record.endpoint_hash
-    );
-
-    if (existing) {
-      existing.endpoint_enc = record.endpoint_enc;
-      existing.endpoint_iv = record.endpoint_iv;
-      existing.p256dh_enc = record.p256dh_enc;
-      existing.p256dh_iv = record.p256dh_iv;
-      existing.auth_enc = record.auth_enc;
-      existing.auth_iv = record.auth_iv;
-      existing.filters = record.filters;
-      existing.last_seen_at = nowIso();
-      return existing;
-    }
-
-    const created: PushSubscriptionRecord = {
-      subscription_id: newId(),
-      created_at: nowIso(),
-      ...record
-    };
-    this.pushSubscriptions.push(created);
-    trimToMax(this.pushSubscriptions, MAX_FALLBACK_PUSH_SUBSCRIPTIONS);
-    return created;
-  }
-
-  removePushSubscription(userId: string, endpointHash: string): boolean {
-    const originalLength = this.pushSubscriptions.length;
-    const filtered = this.pushSubscriptions.filter(
-      (subscription) => !(subscription.user_id === userId && subscription.endpoint_hash === endpointHash)
-    );
-    this.pushSubscriptions.length = 0;
-    this.pushSubscriptions.push(...filtered);
-    return filtered.length !== originalLength;
-  }
-
-  removePushSubscriptionById(subscriptionId: string): void {
-    const index = this.pushSubscriptions.findIndex((subscription) => subscription.subscription_id === subscriptionId);
-    if (index >= 0) {
-      this.pushSubscriptions.splice(index, 1);
-    }
-  }
-
-  listPushSubscriptions(userId?: string): PushSubscriptionRecord[] {
-    if (!userId) {
-      return [...this.pushSubscriptions];
-    }
-    return this.pushSubscriptions.filter((subscription) => subscription.user_id === userId);
-  }
-
-  listPushUserIds(): string[] {
-    return [...new Set(this.pushSubscriptions.map((subscription) => subscription.user_id))];
-  }
-
-  listAlertRules(userId: string): AlertRuleRecord[] {
-    return this.alertRules.filter((rule) => rule.user_id === userId);
-  }
-
-  /** Mirrors postgres.saveAlertRule semantics (not_found / limit_reached). */
-  saveAlertRule(
-    userId: string,
-    input: Pick<AlertRuleRecord, "rule_type" | "rule" | "enabled"> & { rule_id?: string },
-    maxRulesPerUser = Number.POSITIVE_INFINITY
-  ): { status: "saved"; rule: AlertRuleRecord } | { status: "not_found" } | { status: "limit_reached" } {
-    const now = nowIso();
-    if (input.rule_id) {
-      const existing = this.alertRules.find((rule) => rule.rule_id === input.rule_id && rule.user_id === userId);
-      if (!existing) {
-        return { status: "not_found" };
-      }
-      existing.enabled = input.enabled;
-      existing.rule_type = input.rule_type;
-      existing.rule = input.rule;
-      existing.updated_at = now;
-      return { status: "saved", rule: existing };
-    }
-
-    if (this.listAlertRules(userId).length >= maxRulesPerUser) {
-      return { status: "limit_reached" };
-    }
-
-    const created: AlertRuleRecord = {
-      rule_id: newId(),
-      user_id: userId,
-      enabled: input.enabled,
-      rule_type: input.rule_type,
-      rule: input.rule,
-      created_at: now,
-      updated_at: now
-    };
-    this.alertRules.push(created);
-    trimToMax(this.alertRules, MAX_FALLBACK_ALERT_RULES);
-    return { status: "saved", rule: created };
-  }
-
-  deleteAlertRule(userId: string, ruleId: string): boolean {
-    const index = this.alertRules.findIndex((rule) => rule.rule_id === ruleId && rule.user_id === userId);
-    if (index < 0) {
-      return false;
-    }
-    this.alertRules.splice(index, 1);
-    return true;
-  }
-
-  deleteUserData(userId: string): { push_subscriptions: number; alert_rules: number; notification_events: number } {
-    const counts = {
-      push_subscriptions: this.pushSubscriptions.filter((item) => item.user_id === userId).length,
-      alert_rules: this.alertRules.filter((item) => item.user_id === userId).length,
-      notification_events: this.notificationEvents.filter((item) => item.user_id === userId).length
-    };
-    const keep = <T extends { user_id: string }>(list: T[]): void => {
-      const remaining = list.filter((item) => item.user_id !== userId);
-      list.length = 0;
-      list.push(...remaining);
-    };
-    keep(this.pushSubscriptions);
-    keep(this.alertRules);
-    keep(this.notificationEvents);
-    return counts;
-  }
-
-  registerNotificationEvent(userId: string, itemId: string, payload: Record<string, unknown>): NotificationEventRecord | null {
-    const duplicated = this.notificationEvents.find((event) => event.user_id === userId && event.item_id === itemId);
-    if (duplicated) {
-      return null;
-    }
-
-    const oneHourAgo = Date.now() - 60 * 60 * 1000;
-    const countLastHour = this.notificationEvents.filter((event) => {
-      return event.user_id === userId && new Date(event.created_at).getTime() >= oneHourAgo;
-    }).length;
-
-    if (countLastHour >= 10) {
-      return null;
-    }
-
-    const created: NotificationEventRecord = {
-      notification_id: newId(),
-      user_id: userId,
-      item_id: itemId,
-      created_at: nowIso(),
-      payload,
-      status: "queued"
-    };
-    this.notificationEvents.push(created);
-    trimToMax(this.notificationEvents, MAX_FALLBACK_NOTIFICATION_EVENTS);
-    return created;
-  }
-
-  setNotificationStatus(notificationId: string, status: NotificationEventRecord["status"]): void {
-    const event = this.notificationEvents.find((candidate) => candidate.notification_id === notificationId);
-    if (!event) {
-      return;
-    }
-    event.status = status;
-  }
-
-  listNotificationEvents(userId?: string): NotificationEventRecord[] {
-    if (!userId) {
-      return [...this.notificationEvents];
-    }
-    return this.notificationEvents.filter((event) => event.user_id === userId);
   }
 
   appendContentItem(item: InternalContentItem): void {

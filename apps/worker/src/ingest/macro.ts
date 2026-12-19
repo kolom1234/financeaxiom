@@ -1,4 +1,4 @@
-import { gateC_eurostatGeo, gateD_rawValueUnmodified, gateE_restrictedDataset } from "../compliance/gates";
+import { gateC_eurostatGeo, gateD_rawValueUnmodified } from "../compliance/gates";
 
 export interface MacroRow {
   geo?: string | null;
@@ -14,12 +14,4 @@ export function assertRawValueUnmodified(published: string, stored: string): voi
   if (!gateD_rawValueUnmodified(published, stored)) {
     throw new Error("Raw-locked value was modified before storage.");
   }
-}
-
-export function shouldBlockDatasetForProduction(input: {
-  third_party_flag?: boolean;
-  restriction_notes?: string | null;
-  unclear_license?: boolean;
-}): boolean {
-  return gateE_restrictedDataset(input);
 }

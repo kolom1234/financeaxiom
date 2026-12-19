@@ -1,10 +1,10 @@
 # Terms of Service
 
-Effective date: 2026-02-20.
+Effective date: 2026-12-19.
 
 ## Service Scope
 
-Open Finance Pulse provides index metadata, official statistics summaries, and links to official sources.
+Open Finance Pulse is a public data dashboard of official statistics and SEC filing metadata, with links to official sources.
 
 ## Not Investment Advice
 
@@ -14,15 +14,14 @@ All content is informational only and does not constitute financial or investmen
 
 Publisher article text/images/headlines are not republished. Official source links are provided for original content.
 
-## Privacy and Consent Controls
+## Privacy
 
-Data processing and retention details are described in `docs/PRIVACY.md`.
-Users can review and update ad-consent decisions from the `/privacy` page.
+How request data is handled is described in `docs/PRIVACY.md` and on the `/privacy` page.
 
 ## Acceptable Use
 
-Users must not abuse or interfere with the service, including attempts to bypass access controls,
-rate limits, or authentication boundaries.
+Users must not abuse or interfere with the service, including attempts to bypass access controls
+or rate limits.
 
 ## Availability and Changes
 

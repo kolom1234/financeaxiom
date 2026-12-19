@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import worker from "../../src/index";
 import { CRON, buildScheduledMessages } from "../../src/ingest/schedule";
+import { TRACKED_COMPANIES } from "../../src/ingest/trackedCompanies";
 import { createMockEnv } from "../helpers/mockEnv";
-import type { Env, IngestQueueMessage, PushQueueMessage } from "../../src/types";
+import type { Env, IngestQueueMessage } from "../../src/types";
 import { readFileSync } from "node:fs";
 
 class MockQueue<T> {
@@ -17,32 +18,27 @@ function controller(cron: string): any {
 }
 
 describe("scheduled cron dispatch", () => {
-  it("enqueues SEC jobs for tracked issuers on the 2-minute cron only", async () => {
+  it("enqueues one SEC job per tracked issuer on the 10-minute cron", async () => {
     const ingest = new MockQueue<IngestQueueMessage>();
-    const push = new MockQueue<PushQueueMessage>();
-    const env = createMockEnv({ INGEST_QUEUE: ingest as unknown as Env["INGEST_QUEUE"], PUSH_QUEUE: push as unknown as Env["PUSH_QUEUE"] });
+    const env = createMockEnv({ INGEST_QUEUE: ingest as unknown as Env["INGEST_QUEUE"] });
     await worker.scheduled(controller(CRON.sec), env);
-    expect(ingest.messages).toEqual([expect.objectContaining({ job: "INGEST_SEC", params: { cik: "0001045810" } })]);
-    expect(push.messages).toHaveLength(0);
-  });
-
-  it("enqueues one paced GDELT job and the push fanout on the 5-minute cron", async () => {
-    const ingest = new MockQueue<IngestQueueMessage>();
-    const push = new MockQueue<PushQueueMessage>();
-    const env = createMockEnv({ INGEST_QUEUE: ingest as unknown as Env["INGEST_QUEUE"], PUSH_QUEUE: push as unknown as Env["PUSH_QUEUE"] });
-    await worker.scheduled(controller(CRON.gdeltAndPush), env);
-    expect(ingest.messages.map((message) => message.job)).toEqual(["INGEST_GDELT"]);
-    expect(push.messages.map((message) => message.job)).toEqual(["PUSH_FANOUT_BREAKING"]);
+    expect(ingest.messages.every((message) => message.job === "INGEST_SEC")).toBe(true);
+    expect(ingest.messages.map((message) => message.params.cik)).toEqual(TRACKED_COMPANIES.map((company) => company.cik));
+    expect(ingest.messages).toHaveLength(10);
   });
 
   it("enqueues one message per macro source on the 3-hour cron (no retired RECOMPUTE_DERIVED)", async () => {
     const { ingest } = buildScheduledMessages(CRON.macro, "run");
-    expect(ingest.map((message) => message.params.source)).toEqual(["BLS", "EIA", "ECB", "FRB", "BEA", "EUROSTAT", "OECD", "WORLD_BANK"]);
+    // Conditional-license sources (Eurostat, OECD, World Bank) are no longer fetched.
+    expect(ingest.map((message) => message.params.source)).toEqual(["BLS", "EIA", "ECB", "FRB", "BEA"]);
     expect(ingest.every((message) => message.job === "INGEST_MACRO")).toBe(true);
   });
 
-  it("enqueues retention maintenance on the daily cron", () => {
-    expect(buildScheduledMessages(CRON.retention, "run").ingest.map((message) => message.job)).toEqual(["MAINTENANCE_RETENTION"]);
+  it("schedules no GDELT or retention jobs (removed)", () => {
+    for (const cron of ["*/5 * * * *", "17 4 * * *"]) {
+      expect(buildScheduledMessages(cron, "run").ingest).toEqual([]);
+    }
+    expect(buildScheduledMessages(undefined, "run").ingest.map((message) => message.job)).not.toContain("INGEST_GDELT");
   });
 
   it("uses exactly the cron expressions declared in wrangler.toml", () => {

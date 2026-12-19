@@ -1,14 +1,11 @@
 import { withDb } from "../services/db";
 import { logEvent } from "../services/log";
-import { applyRetention } from "../services/postgres";
 import type { Env, IngestQueueMessage, MacroSource } from "../types";
 import { ingestBea } from "./sources/bea";
 import { ingestBls } from "./sources/bls";
-import { ingestEurostat, ingestOecd, ingestWorldBank } from "./sources/conditional";
 import { ingestEcb } from "./sources/ecb";
 import { ingestEia } from "./sources/eia";
 import { ingestFrb } from "./sources/frb";
-import { ingestGdelt } from "./sources/gdelt";
 import { ingestSec } from "./sources/sec";
 import type { IngestContext, SourceRunResult } from "./sources/types";
 import { ALLOWED_INGEST_JOBS, MACRO_SOURCES } from "./types";
@@ -18,10 +15,7 @@ const MACRO_RUNNERS: Record<MacroSource, (ctx: IngestContext) => Promise<SourceR
   EIA: ingestEia,
   ECB: ingestEcb,
   FRB: ingestFrb,
-  BEA: ingestBea,
-  EUROSTAT: ingestEurostat,
-  OECD: ingestOecd,
-  WORLD_BANK: ingestWorldBank
+  BEA: ingestBea
 };
 
 export function isIngestMessage(input: unknown): input is IngestQueueMessage {
@@ -36,11 +30,6 @@ export function isIngestMessage(input: unknown): input is IngestQueueMessage {
     !!message.params &&
     typeof message.params === "object"
   );
-}
-
-function positiveInt(value: string | undefined, fallback: number): number {
-  const parsed = Number.parseInt(value ?? "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 /**
@@ -62,15 +51,6 @@ async function runJob(message: IngestQueueMessage, env: Env): Promise<SourceRunR
     case "RECOMPUTE_DERIVED":
       // Retired job type; derived series are computed during ingestion.
       return [];
-    case "MAINTENANCE_RETENTION": {
-      const removed = await applyRetention(env, {
-        gdeltDays: positiveInt(env.GDELT_RETENTION_DAYS, 90),
-        notificationDays: positiveInt(env.NOTIFICATION_RETENTION_DAYS, 90)
-      });
-      return [{ source: "RETENTION", status: "ok", note: JSON.stringify(removed) }];
-    }
-    case "INGEST_GDELT":
-      return [await withDb(env, (client) => ingestGdelt({ client, env, runId: message.run_id }))];
     case "INGEST_SEC": {
       const cik = typeof message.params.cik === "string" ? message.params.cik : "";
       if (!/^\d{1,10}$/.test(cik)) {

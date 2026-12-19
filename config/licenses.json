@@ -1,11 +1,5 @@
 [
   {
-    "code": "GDELT",
-    "commercial_status": "allowed",
-    "attribution_required": true,
-    "policy_url": "https://www.gdeltproject.org/about.html"
-  },
-  {
     "code": "SEC_EDGAR",
     "commercial_status": "allowed",
     "attribution_required": true,
@@ -42,4 +36,3 @@
     "policy_url": "https://fred.stlouisfed.org/legal/"
   }
 ]
-

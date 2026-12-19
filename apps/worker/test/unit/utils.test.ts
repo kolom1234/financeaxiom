@@ -19,7 +19,8 @@ describe("cors headers", () => {
     const request = createRequest("https://WWW.FINANCEAXIOM.COM");
     const headers = corsHeaders(request, env);
     expect(headers.get("access-control-allow-origin")).toBe("https://www.financeaxiom.com");
-    expect(headers.get("access-control-allow-credentials")).toBe("true");
+    expect(headers.get("access-control-allow-credentials")).toBeNull();
+    expect(headers.get("access-control-allow-methods")).toBe("GET,OPTIONS");
   });
 
   it("blocks unconfigured origins", () => {

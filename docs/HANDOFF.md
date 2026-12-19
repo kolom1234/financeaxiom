@@ -14,16 +14,21 @@ Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident)
 | DNS | Cloudflare zone `financeaxiom.com` | `financeaxiom.com` and `www` CNAME to `open-finance-pulse.pages.dev`; `api` CNAME to the apex; all proxied |
 | Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `47f4fa8e` = `main` `e39116a` (previous `92d5dbc7`); domains `financeaxiom.com`, `www.financeaxiom.com` |
 | API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `64b6750e` = `main` `e39116a` (previous `d4680209`); routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
-| Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`), `ofp-push` (3 retries, DLQ `ofp-push-dlq`) | |
-| Crons | `*/2` SEC; `*/5` GDELT + push fan-out; `0 */3` macro (BLS, ECB, EIA, FRB, BEA, Eurostat, OECD, World Bank); `17 4 * * *` retention | |
-| DB + Auth | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0007` applied (CLI history); removed/changed rows in schema `ofp_archive` |
-| Auth settings | Supabase Auth | `disable_signup = true` (registration closed; `/api/auth/signup` answers 410), Site URL `https://financeaxiom.com`, redirect allow list empty, 3 users (none active since 2026-02) |
+| Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | `ofp-push` / `ofp-push-dlq` have no producer or consumer in `main` (delete after the rollout below) |
+| Crons (`main`) | `*/10` SEC (10 issuers, one job each); `0 */3` macro (BLS, ECB, EIA, FRB, BEA) | Production runs the old set (`*/2` SEC, `*/5` GDELT + push, `0 */3` macro incl. Eurostat/OECD/World Bank, `17 4` retention) until the worker is deployed |
+| DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0007` applied (CLI history), `0008` pending; removed/changed rows in schema `ofp_archive`. Size 80 MB after the 2026-12-19 cleanup (was 789 MB, over the 500 MB Free quota) |
+| Supabase Auth | No longer used by the site | `disable_signup = true`, 3 users (none active since 2026-02) remain |
 
-Worker secrets (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`, `EVENT_HUB_INTERNAL_TOKEN`,
-`PUSH_DATA_ENC_KEY` (never overwrite: stored push subscriptions are encrypted with it),
-`SEC_USER_AGENT`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `VAPID_PRIVATE_KEY`,
-`VAPID_PUBLIC_KEY`, `VAPID_SUBJECT`. Keep them as secrets: `wrangler deploy` replaces dashboard
-variables with `[vars]` from `wrangler.toml` (no `keep_vars`), but never deletes secrets.
+Worker secrets used by `main` (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`,
+`SEC_USER_AGENT`. Still set in production but unused since the scope reduction (delete after the
+rollout): `EVENT_HUB_INTERNAL_TOKEN`, `PUSH_DATA_ENC_KEY`, `SUPABASE_ANON_KEY`,
+`SUPABASE_SERVICE_ROLE_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT`. Keep
+values as secrets: `wrangler deploy` replaces dashboard variables with `[vars]` from
+`wrangler.toml` (no `keep_vars`), but never deletes secrets.
+
+Scope (since 2026-12-19): a public data dashboard. Accounts, alert rules, Web Push, the event
+stream, the GDELT news index, ads and the consent banner, and the conditional-license sources
+(Eurostat, OECD, World Bank) were removed.
 
 ### Working locally
 
@@ -62,9 +67,7 @@ Deploy from an up-to-date `main` only (deploys are manual):
 ```bash
 # Worker
 npx wrangler deploy --config apps/worker/wrangler.toml
-# Web: apps/web/.env.production.local (or .env.local) needs VITE_SUPABASE_URL=https://mxqjokqvmprlmbnlwfcb.supabase.co,
-# VITE_SUPABASE_ANON_KEY=<publishable key: Supabase > Project Settings > API Keys>,
-# VITE_API_BASE_URL=https://api.financeaxiom.com, VITE_AUTH_DIRECT_FALLBACK=0, VITE_TOKEN_DEBUG_TOOLS=0
+# Web: apps/web/.env.production.local (or .env.local) needs only VITE_API_BASE_URL=https://api.financeaxiom.com
 npm run -w apps/web build
 npx wrangler pages deploy apps/web/dist --project-name open-finance-pulse --branch main --commit-hash "$(git rev-parse HEAD)"
 # Database migrations: back up first (docs/DEPLOY_RUNBOOK_2026-12.md)
@@ -73,26 +76,38 @@ npx supabase db push
 node scripts/db/deploy-db.mjs verify
 ```
 
-Order when the API payload changes: migrations, then Pages, then the worker. Logs:
+Order: migrations first; then deploy first whichever of worker and Pages stays compatible with the
+other. For the scope reduction that is the worker (the new web asks for `tab=latest`, which the
+old worker rejects). Logs:
 `npx wrangler tail open-finance-pulse-worker` or the dashboard (Workers Logs are enabled; events
 such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
 
 ### Ongoing and open items
 
-- **Retention** runs daily at 04:17 UTC: at most 20,000 expired GDELT items per run, oldest
-  first; the backlog (about 280k items older than 90 days on 2026-12-17) is cleared around
-  2026-12-31. To pause it, set the secret `GDELT_RETENTION_DAYS` to a large value (e.g. `36500`).
-- **GDELT is not ingesting** since 2026-12-11: the DOC API times out (or answers 429) for shared
-  cloud egress IPs, so runs record nothing (no fabricated items). Decide whether to drop the
-  News Index or rebuild it on GDELT's raw files.
+- **2026-12-19 DB cleanup (done)**: backup first (`supabase db dump --linked`: roles, schema,
+  data; restore-tested in a local container; kept on the operator's PC under
+  `~/ofp-backups/20261219-210626-pre-cleanup`, not in the repo), then the 244,222 GDELT items
+  older than 90 days were deleted in 10k batches and `content_items` / `content_item_entities`
+  rebuilt with `VACUUM FULL`: database 789 MB to 80 MB.
+- **Scope reduction rollout (pending after the PR is merged)**:
+  1. `npx supabase db push` (applies `0008`: retired sources inactive, FRB `fact_flash` items
+     become `macro_update`);
+  2. deploy the worker, then Pages;
+  3. delete the remaining `gdelt_link` (about 57k) and `analysis` rows in batches, then
+     `VACUUM FULL content_items, content_item_entities`;
+  4. delete the unused worker secrets listed above and the queues `ofp-push`, `ofp-push-dlq`;
+  5. R2 bucket `ofp-audit` (account audit exports) is no longer bound: empty and delete it;
+  6. Supabase: disable the legacy anon/service_role API keys (nothing uses Supabase API keys any
+     more; the worker connects through Hyperdrive), and decide about the 3 remaining Auth users
+     (the privacy page offers deletion on request).
 - **Supabase Free plan**: no automatic backups; a heavy migration saturated it on 2026-12-11.
-  Take a manual backup before risky changes.
+  Take a manual backup before risky changes (`supabase db dump --linked`, Docker running).
 - **No alerting**: nothing notifies on failures; check the dashboard or logs.
 - **Unverified account** created 2026-12-10 (never confirmed or used): delete it in Supabase >
   Authentication > Users if it is not yours.
-- **Cloudflare-only option** (D1 + own auth instead of Supabase) was analysed but not started:
-  the data layer (`services/postgres.ts`, `services/ingestDb.ts`, migrations, PGlite tests) and
-  the auth gateway would have to be rewritten; email delivery needs a provider.
+- **Cloudflare-only option** (D1 instead of Supabase) was analysed but not started: the data
+  layer (`services/postgres.ts`, `services/ingestDb.ts`, migrations, PGlite tests) would have to
+  be rewritten. Without accounts there is no auth or email part left.
 - **Cloud session credentials**: the cloud environment "financeaxiom" stores a Cloudflare API
   token and a Supabase personal access token as network secrets. Remove them from that
   environment and revoke them (Cloudflare > My Profile > API Tokens; Supabase > Account >
