@@ -17,7 +17,7 @@ Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident)
 | Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | The only queues of this project; `ofp-push` / `ofp-push-dlq` were deleted 2026-12-27 |
 | Crons | `*/10` SEC (10 issuers, one job each); `0 */3` macro (BLS, ECB, EIA, FRB, BEA) | Deployed 2026-12-20 |
 | DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0009` applied (CLI history); removed/changed rows in schema `ofp_archive`. Size 14 MB after the 2026-12-19/20 cleanup (was 789 MB, over the 500 MB Free quota) |
-| Supabase Auth | No longer used by the site | `disable_signup = true`, 3 users (none active since 2026-02) remain |
+| Supabase Auth | No longer used by the site | `disable_signup = true`, no users (the last 3 were deleted 2026-12-27). Legacy `anon` / `service_role` API keys disabled 2026-12-27 |
 
 Worker secrets (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`, `SEC_USER_AGENT`. The
 seven left over from accounts and push (`EVENT_HUB_INTERNAL_TOKEN`, `PUSH_DATA_ENC_KEY`,
@@ -103,19 +103,17 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
   `content_item_entities` rebuilt with `VACUUM FULL` (database 80 MB to 14 MB). The production
   smoke check found BEA, BLS, EIA and FRB with the GDELT license as their source default, so
   `/api/legal` listed GDELT Project Terms instead of their licenses; `0009` corrected the mapping.
-  The unused worker secrets and the push queues were deleted 2026-12-27. Still open:
-  1. 40 `analysis` items (quarantine-era, never served) remain; delete them if nothing needs them;
-  2. R2 bucket `ofp-audit` (account audit exports) is no longer bound: check its contents, then
-     empty and delete it;
-  3. Supabase: disable the legacy anon/service_role API keys (nothing in this repo uses them any
-     more, the worker connects through Hyperdrive; first check that no other site uses this Supabase
-     project, the switch is project-wide), and decide about the 3 remaining Auth users
-     (the privacy page offers deletion on request).
+- **Leftovers of the removed features (done 2026-12-27)**: deleted the seven unused worker secrets,
+  the push queues, the 40 `analysis` items (license-review placeholders for OECD, Eurostat and World
+  Bank), the empty R2 bucket `ofp-audit` and the 3 Auth users; disabled the legacy Supabase API
+  keys (nothing used them; they can be re-enabled under Settings > API Keys). Two things to know:
+  - disabled legacy keys are rejected as `apikey` but stay valid as JWTs; only rotating the JWT
+    signing key revokes them. Do that if one ever leaks;
+  - the 2026-12-19 backup still holds the deleted accounts' data. Delete the backup once it is no
+    longer needed, and cover it when answering a deletion request.
 - **Supabase Free plan**: no automatic backups; a heavy migration saturated it on 2026-12-11.
   Take a manual backup before risky changes (`supabase db dump --linked`, Docker running).
 - **No alerting**: nothing notifies on failures; check the dashboard or logs.
-- **Unverified account** created 2026-12-10 (never confirmed or used): delete it in Supabase >
-  Authentication > Users if it is not yours.
 - **Cloudflare-only option** (D1 instead of Supabase) was analysed but not started: the data
   layer (`services/postgres.ts`, `services/ingestDb.ts`, migrations, PGlite tests) would have to
   be rewritten. Without accounts there is no auth or email part left.
