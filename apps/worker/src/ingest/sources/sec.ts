@@ -87,7 +87,8 @@ export async function ingestSec(ctx: IngestContext, cikInput: string): Promise<S
 
   let items = 0;
   const now = Date.now();
-  for (const filing of extractRecentFilings(submissions)) {
+  const filings = extractRecentFilings(submissions);
+  for (const filing of filings) {
     const secUrl = secArchiveUrl(cik, filing.accession, filing.primaryDocument);
     const eventTime = filing.acceptedAt ?? (filing.filingDate ? `${filing.filingDate}T00:00:00.000Z` : new Date(now).toISOString());
     await upsertFiling(ctx.client, {
@@ -119,5 +120,5 @@ export async function ingestSec(ctx: IngestContext, cikInput: string): Promise<S
     await linkItemEntityByCik(ctx.client, item.itemId, cik, "issuer");
     items += item.inserted ? 1 : 0;
   }
-  return { source: "SEC", status: "ok", items, note: `cik=${cik}` };
+  return { source: "SEC", status: "ok", filings: filings.length, items, note: `cik=${cik}` };
 }

@@ -138,6 +138,7 @@ graph TD
 | `GET` | `/api/feed` | `tab`(`latest`, `filings`, `macro`), `query`, `region`별 피드, 커서 페이지네이션 |
 | `GET` | `/api/indicators/key` | 핵심 지표 카드와 스파크라인 |
 | `GET` | `/api/legal` | 사용 중인 소스, 그 라이선스와 법적 고지 |
+| `GET` | `/api/health` | 수집 작업별 마지막 성공 시각. 기한을 넘긴 작업이 있으면 `data.status`가 `stale` |
 | `GET` | `/api/entity/:slug` | 엔티티 관련 피드 항목 (허용 라이선스만), 없으면 404 |
 | `GET` | `/api/series/:id` | UUID 또는 코드(예: `US_CPI_YOY`)로 원본/파생 시계열 조회 (허용 라이선스만), `from`/`to` = `YYYY-MM-DD` |
 | `GET` | `/api/f/:accession` | SEC 출처 표기가 포함된 공시 메타데이터, 없으면 404 |
@@ -269,6 +270,7 @@ npm run test:release-gate
 - `https://api.financeaxiom.com/api/feed?tab=latest`
 - `https://api.financeaxiom.com/api/indicators/key`
 - `https://api.financeaxiom.com/api/legal`
+- `https://api.financeaxiom.com/api/health`
 
 ## 11. 운영 문서 인덱스
 

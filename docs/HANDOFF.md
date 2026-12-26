@@ -113,7 +113,19 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
     longer needed, and cover it when answering a deletion request.
 - **Supabase Free plan**: no automatic backups; a heavy migration saturated it on 2026-12-11.
   Take a manual backup before risky changes (`supabase db dump --linked`, Docker running).
-- **No alerting**: nothing notifies on failures; check the dashboard or logs.
+- **Alerting**: `.github/workflows/health-watch.yml` checks the site and `/api/health` every hour
+  from outside Cloudflare and keeps one GitHub issue per outage, assigned to the repository owner
+  (e-mail on opening and on closing). An SEC issuer is overdue after 2 hours without a success, a
+  macro source after 12 (`MAX_AGE_MINUTES` in `apps/worker/src/services/ingestStatus.ts`). The
+  worker keeps the last success per job in `ingest_status` (migration `0010`).
+  - The issues are public, like the repository. Error details are only in the Workers Logs
+    (`queue_job_failed`).
+  - A queue message that is acknowledged is not proof of success: failed SEC jobs and permanent
+    upstream errors are acknowledged too.
+  - Not covered: a source that answers normally but stops publishing new periods.
+- **EIA is down since 2026-12-18**: `api.eia.gov` answers every request with HTTP 403 "Access
+  Denied", to the worker (own key) and to a PC in Korea (`DEMO_KEY`); the cause is unknown. The site
+  keeps showing the last value (week of 2026-12-11).
 - **Cloudflare-only option** (D1 instead of Supabase) was analysed but not started: the data
   layer (`services/postgres.ts`, `services/ingestDb.ts`, migrations, PGlite tests) would have to
   be rewritten. Without accounts there is no auth or email part left.

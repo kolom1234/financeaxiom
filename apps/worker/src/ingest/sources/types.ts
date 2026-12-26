@@ -14,6 +14,9 @@ export interface SourceRunResult {
   series?: number;
   observations?: number;
   revisions?: number;
+  /** Filings read from the source, whether new or already stored. */
+  filings?: number;
+  /** Feed items written (SEC: newly inserted ones only). */
   items?: number;
   note?: string;
 }

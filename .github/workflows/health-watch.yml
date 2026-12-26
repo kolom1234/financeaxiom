@@ -1,0 +1,39 @@
+name: Health watch
+
+# Checks the site, the API and the ingest jobs from outside Cloudflare and keeps
+# one GitHub issue per outage (scripts/monitor/health-watch.mjs).
+on:
+  schedule:
+    # Off the full hour, when GitHub delays scheduled runs the most.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  # Re-enables this workflow; see the last step.
+  actions: write
+
+concurrency:
+  group: health-watch
+
+jobs:
+  watch:
+    name: Check production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/monitor/health-watch.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # GitHub disables scheduled workflows in public repositories after 60 days
+      # without repository activity. Enabling the workflow resets that timer.
+      - name: Keep the schedule enabled
+        if: always()
+        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/health-watch.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
