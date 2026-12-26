@@ -1,29 +1,39 @@
 # Open Finance Pulse Handoff
 
-Last updated: 2026-12-20. Section 0 is the current state and how to continue work on a local
+Last updated: 2026-12-27. Section 0 is the current state and how to continue work on a local
 machine. Everything from section 1 on is history (2026-02 and 2026-11) and may be outdated.
 Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident) and
 `docs/DEPLOY_RUNBOOK_2026-12.md` (deploy, backup, rollback).
 
-## 0) Current state (2026-12-20)
+## 0) Current state (2026-12-27)
 
 ### Production map
 
 | Part | Where | State |
 |---|---|---|
 | DNS | Cloudflare zone `financeaxiom.com` | `financeaxiom.com` and `www` CNAME to `open-finance-pulse.pages.dev`; `api` CNAME to the apex; all proxied |
-| Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `55881e43` = `main` `21e3c57` (previous `47f4fa8e`); domains `financeaxiom.com`, `www.financeaxiom.com` |
-| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `d0a62bba` = `main` `21e3c57` (previous `64b6750e`); routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
-| Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | `ofp-push` / `ofp-push-dlq` have no producer; `ofp-push` still lists the worker as consumer (left over from the old config). Delete both queues |
+| Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `55881e43` = `main` `21e3c57` (do not roll back to earlier ones, see Rollback below); domains `financeaxiom.com`, `www.financeaxiom.com` |
+| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `63058e3b` = `main` `21e3c57` (same code as `d0a62bba`; created when the unused secrets were deleted on 2026-12-27; no rollback past `d0a62bba`, see Rollback below); routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
+| Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | The only queues of this project; `ofp-push` / `ofp-push-dlq` were deleted 2026-12-27 |
 | Crons | `*/10` SEC (10 issuers, one job each); `0 */3` macro (BLS, ECB, EIA, FRB, BEA) | Deployed 2026-12-20 |
-| DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0008` applied (CLI history); `0009` (source default licenses) is applied right after its PR merges, check with `npx supabase migration list --linked`; removed/changed rows in schema `ofp_archive`. Size 14 MB after the 2026-12-19/20 cleanup (was 789 MB, over the 500 MB Free quota) |
+| DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0009` applied (CLI history); removed/changed rows in schema `ofp_archive`. Size 14 MB after the 2026-12-19/20 cleanup (was 789 MB, over the 500 MB Free quota) |
 | Supabase Auth | No longer used by the site | `disable_signup = true`, 3 users (none active since 2026-02) remain |
 
-Worker secrets used by `main` (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`,
-`SEC_USER_AGENT`. Still set in production but unused since the scope reduction (safe to delete): `EVENT_HUB_INTERNAL_TOKEN`, `PUSH_DATA_ENC_KEY`, `SUPABASE_ANON_KEY`,
-`SUPABASE_SERVICE_ROLE_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT`. Keep
-values as secrets: `wrangler deploy` replaces dashboard variables with `[vars]` from
-`wrangler.toml` (no `keep_vars`), but never deletes secrets.
+Worker secrets (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`, `SEC_USER_AGENT`. The
+seven left over from accounts and push (`EVENT_HUB_INTERNAL_TOKEN`, `PUSH_DATA_ENC_KEY`,
+`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `VAPID_*`) were deleted 2026-12-27. Keep values
+as secrets: `wrangler deploy` replaces dashboard variables with `[vars]` from `wrangler.toml` (no
+`keep_vars`), but never deletes secrets.
+
+**Rollback**: the scope reduction cannot be undone with a rollback; fix forward (revert or fix on
+`main`, then deploy).
+
+- Worker: Cloudflare refuses to roll back past a Durable Object class change or to a version bound
+  to a deleted queue. `d0a62bba` deleted `EventHubDO`, so no earlier version can be restored;
+  `64b6750e` is also bound to the deleted `ofp-push`. The `wrangler rollback` steps in
+  `docs/DEPLOY_RUNBOOK_2026-12.md` were written for the earlier rollout.
+- Pages: deployments before `55881e43` (such as `47f4fa8e`) request `tab=breaking` on the home
+  page, which the current worker answers with 400.
 
 Scope (since 2026-12-19): a public data dashboard. Accounts, alert rules, Web Push, the event
 stream, the GDELT news index, ads and the consent banner, and the conditional-license sources
@@ -92,13 +102,14 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
   `55881e43`; the remaining 57,063 `gdelt_link` items deleted and `content_items` /
   `content_item_entities` rebuilt with `VACUUM FULL` (database 80 MB to 14 MB). The production
   smoke check found BEA, BLS, EIA and FRB with the GDELT license as their source default, so
-  `/api/legal` listed GDELT Project Terms instead of their licenses; `0009` corrects the mapping.
-  Still open:
+  `/api/legal` listed GDELT Project Terms instead of their licenses; `0009` corrected the mapping.
+  The unused worker secrets and the push queues were deleted 2026-12-27. Still open:
   1. 40 `analysis` items (quarantine-era, never served) remain; delete them if nothing needs them;
-  2. delete the unused worker secrets listed above and the queues `ofp-push`, `ofp-push-dlq`;
-  3. R2 bucket `ofp-audit` (account audit exports) is no longer bound: empty and delete it;
-  4. Supabase: disable the legacy anon/service_role API keys (nothing uses Supabase API keys any
-     more; the worker connects through Hyperdrive), and decide about the 3 remaining Auth users
+  2. R2 bucket `ofp-audit` (account audit exports) is no longer bound: check its contents, then
+     empty and delete it;
+  3. Supabase: disable the legacy anon/service_role API keys (nothing in this repo uses them any
+     more, the worker connects through Hyperdrive; first check that no other site uses this Supabase
+     project, the switch is project-wide), and decide about the 3 remaining Auth users
      (the privacy page offers deletion on request).
 - **Supabase Free plan**: no automatic backups; a heavy migration saturated it on 2026-12-11.
   Take a manual backup before risky changes (`supabase db dump --linked`, Docker running).
