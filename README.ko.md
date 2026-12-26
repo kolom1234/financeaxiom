@@ -284,7 +284,7 @@ npm run test:release-gate
 
 ## 12. 현재 제약사항
 
-- 사용자 데이터 테이블(`alert_rules`, `push_subscriptions`, `notification_events`)과 폐기된 항목 유형(`gdelt_link`, `analysis`)의 행은 DB에 남아 있지만, API는 이를 제공하지 않습니다.
+- 사용자 데이터 테이블(`alert_rules`, `push_subscriptions`, `notification_events`)은 스키마에 남아 있지만 비어 있습니다. 폐기된 항목 유형(`gdelt_link`, `analysis`)의 행은 2026년 12월에 삭제했으며, API는 이 유형을 제공하지 않습니다.
 - `/sw.js`는 브라우저에 남은 예전 푸시 서비스 워커를 스스로 해제하는 파일입니다. 한동안 계속 제공해야 합니다.
 - 일부 문서는 날짜가 박힌 스냅샷입니다. 외부에 보고하기 전에는 항상 최신 배포 상태를 확인하세요.
 

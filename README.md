@@ -284,7 +284,7 @@ Recommended production smoke checks:
 
 ## 12. Known Constraints
 
-- The user-data tables (`alert_rules`, `push_subscriptions`, `notification_events`) and the rows of retired item types (`gdelt_link`, `analysis`) remain in the database; the API never serves them.
+- The user-data tables (`alert_rules`, `push_subscriptions`, `notification_events`) remain in the schema but are empty. Rows of retired item types (`gdelt_link`, `analysis`) were deleted in December 2026; the API never serves those types.
 - `/sw.js` is a self-unregistering service worker that removes the old push worker from browsers; keep serving it for a while.
 - Some docs are date-stamped snapshots; always verify the latest release state before external reporting.
 
