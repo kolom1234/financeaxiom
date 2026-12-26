@@ -1,5 +1,6 @@
-import { withDb } from "../services/db";
-import { logEvent } from "../services/log";
+import { withDb, type PgClient } from "../services/db";
+import { deliveredData, ingestJobKey, recordIngestAttempt, recordIngestSuccess } from "../services/ingestStatus";
+import { describeError, logEvent } from "../services/log";
 import type { Env, IngestQueueMessage, MacroSource } from "../types";
 import { ingestBea } from "./sources/bea";
 import { ingestBls } from "./sources/bls";
@@ -32,6 +33,28 @@ export function isIngestMessage(input: unknown): input is IngestQueueMessage {
   );
 }
 
+/** Keeps the job's status row. A failure here is logged only: the ingested data is already stored. */
+async function recordStatus(client: PgClient, job: string, result: SourceRunResult): Promise<void> {
+  try {
+    await (deliveredData(result) ? recordIngestSuccess(client, job) : recordIngestAttempt(client, job));
+  } catch (error) {
+    logEvent("error", "ingest_status_write_failed", { ingest_job: job, ...describeError(error) });
+  }
+}
+
+/** Called when a job failed, on its own connection (the job's one is closed by then). */
+export async function recordFailedRun(message: IngestQueueMessage, env: Env): Promise<void> {
+  const job = ingestJobKey(message);
+  if (!job) {
+    return;
+  }
+  try {
+    await withDb(env, (client) => recordIngestAttempt(client, job));
+  } catch (error) {
+    logEvent("error", "ingest_status_write_failed", { ingest_job: job, ...describeError(error) });
+  }
+}
+
 /**
  * Runs one ingest job. Any failure throws, so the queue retries the message
  * with backoff and eventually dead-letters it; nothing is silently replaced
@@ -56,7 +79,13 @@ async function runJob(message: IngestQueueMessage, env: Env): Promise<SourceRunR
       if (!/^\d{1,10}$/.test(cik)) {
         throw new Error("INGEST_SEC requires params.cik (digits).");
       }
-      return [await withDb(env, (client) => ingestSec({ client, env, runId: message.run_id }, cik))];
+      return [
+        await withDb(env, async (client) => {
+          const result = await ingestSec({ client, env, runId: message.run_id }, cik);
+          await recordStatus(client, ingestJobKey(message)!, result);
+          return result;
+        })
+      ];
     }
     case "INGEST_MACRO": {
       const requested = message.params.source;
@@ -68,7 +97,13 @@ async function runJob(message: IngestQueueMessage, env: Env): Promise<SourceRunR
         if (!runner) {
           throw new Error(`Unknown macro source: ${String(source)}`);
         }
-        results.push(await withDb(env, (client) => runner({ client, env, runId: message.run_id })));
+        results.push(
+          await withDb(env, async (client) => {
+            const result = await runner({ client, env, runId: message.run_id });
+            await recordStatus(client, `MACRO:${source}`, result);
+            return result;
+          })
+        );
       }
       return results;
     }

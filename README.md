@@ -138,6 +138,7 @@ All endpoints are public and read-only.
 | `GET` | `/api/feed` | Feed by `tab` (`latest`, `filings`, `macro`), `query` and `region`, with cursor pagination |
 | `GET` | `/api/indicators/key` | Key indicator cards and sparkline payloads |
 | `GET` | `/api/legal` | Active sources, their licenses and legal statements |
+| `GET` | `/api/health` | Last successful run of every ingest job; `data.status` is `stale` when one is overdue |
 | `GET` | `/api/entity/:slug` | Entity-related feed items (allowed-license only); 404 if unknown |
 | `GET` | `/api/series/:id` | Raw/derived series by UUID or code, e.g. `US_CPI_YOY` (allowed-license only); `from`/`to` = `YYYY-MM-DD` |
 | `GET` | `/api/f/:accession` | Filing metadata with SEC attribution; 404 if unknown |
@@ -269,6 +270,7 @@ Recommended production smoke checks:
 - `https://api.financeaxiom.com/api/feed?tab=latest`
 - `https://api.financeaxiom.com/api/indicators/key`
 - `https://api.financeaxiom.com/api/legal`
+- `https://api.financeaxiom.com/api/health`
 
 ## 11. Operational Documentation
 

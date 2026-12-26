@@ -2,6 +2,7 @@ import { UpstreamError } from "./ingest/http";
 import { handleEntity } from "./routes/entity";
 import { handleFeed } from "./routes/feed";
 import { handleFiling } from "./routes/filing";
+import { handleHealth } from "./routes/health";
 import { handleIndicators } from "./routes/indicators";
 import { handleLegal } from "./routes/legal";
 import { handleSeries } from "./routes/series";
@@ -9,13 +10,13 @@ import { HttpError, clientIp, corsHeaders, errorJson, formatRetryAfterSeconds } 
 import { RateLimiterDO } from "./do/rateLimiter";
 import { SecLimiterDO } from "./do/secLimiter";
 import { buildScheduledMessages } from "./ingest/schedule";
-import { handleIngestJob, isIngestMessage } from "./ingest/queue";
+import { handleIngestJob, isIngestMessage, recordFailedRun } from "./ingest/queue";
 import { DbUnavailableError } from "./services/db";
 import { describeError, logEvent } from "./services/log";
 import { checkRateLimit, rateLimitKey, type RateLimitConfig } from "./services/rateLimit";
 import type { Env, IngestQueueMessage } from "./types";
 
-type PublicReadScope = "feed" | "entity" | "series" | "filing" | "indicators" | "legal";
+type PublicReadScope = "feed" | "entity" | "series" | "filing" | "indicators" | "legal" | "health";
 
 const PUBLIC_READ_RATE_LIMITS: Record<PublicReadScope, RateLimitConfig> = {
   feed: { limit: 180, windowMs: 60 * 1000 },
@@ -23,13 +24,14 @@ const PUBLIC_READ_RATE_LIMITS: Record<PublicReadScope, RateLimitConfig> = {
   series: { limit: 120, windowMs: 60 * 1000 },
   filing: { limit: 120, windowMs: 60 * 1000 },
   indicators: { limit: 180, windowMs: 60 * 1000 },
-  legal: { limit: 180, windowMs: 60 * 1000 }
+  legal: { limit: 180, windowMs: 60 * 1000 },
+  health: { limit: 60, windowMs: 60 * 1000 }
 };
 
 /**
  * Edge cache TTL (seconds) for successful public reads. Cache hits are served
  * from the colo's Cache API without touching the rate-limiter Durable Object,
- * KV or the database.
+ * KV or the database. `health` is never cached.
  */
 const PUBLIC_EDGE_CACHE_TTL: Partial<Record<PublicReadScope, number>> = {
   feed: 30,
@@ -148,6 +150,8 @@ async function routeApi(request: Request, env: Env, ctx: ExecutionContextLike | 
         return publicRead(request, env, ctx, "indicators", () => handleIndicators(request, env));
       case "/api/legal":
         return publicRead(request, env, ctx, "legal", () => handleLegal(request, env));
+      case "/api/health":
+        return publicRead(request, env, ctx, "health", () => handleHealth(request, env));
     }
     const entitySlug = routeParam(pathname, "/api/entity/");
     if (entitySlug !== null) {
@@ -232,6 +236,9 @@ async function handleQueueBatch(batch: MessageBatch<IngestQueueMessage>, env: En
         ...(willRetry ? { retry_in_seconds: delaySeconds } : {}),
         ...describeError(error)
       });
+      if (isIngestMessage(body)) {
+        await recordFailedRun(body, env);
+      }
       if (willRetry) {
         message.retry({ delaySeconds });
       } else {
