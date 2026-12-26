@@ -79,6 +79,14 @@ describe("ingest status and /api/health", () => {
     expect(await at()).toBe(first);
   });
 
+  it("EIA requests say who is asking: a name with the site URL (EIA refuses anonymous clients)", async () => {
+    upstream(() => eiaRows(2));
+    await handleIngestJob(eia, env());
+    const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0]!;
+    expect(String(url)).toMatch(/^https:\/\/api\.eia\.gov\//);
+    expect(new Headers(init?.headers).get("user-agent")).toMatch(/^[\w./-]+ \(\+https:\/\/financeaxiom\.com\)$/);
+  });
+
   it("an empty answer is not a success", async () => {
     upstream(() => eiaRows(0));
     await handleIngestJob(eia, env());

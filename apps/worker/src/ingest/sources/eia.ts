@@ -5,6 +5,12 @@ import type { IngestContext, SourceRunResult } from "./types";
 
 const EIA_DOCS = "https://www.eia.gov/opendata/";
 
+/**
+ * Since 2026-12-18 EIA answers HTTP 403 to clients that do not say who they are. A Worker sends no
+ * User-Agent by default, and a name without a contact URL is reported to be refused as well.
+ */
+const EIA_USER_AGENT = "FinanceAxiom/1.0 (+https://financeaxiom.com)";
+
 export async function ingestEia(ctx: IngestContext): Promise<SourceRunResult> {
   const source = await requireSource(ctx.client, "EIA");
   const licenseId = await licenseIdFor(ctx.client, "EIA_PUBLIC", source);
@@ -16,7 +22,11 @@ export async function ingestEia(ctx: IngestContext): Promise<SourceRunResult> {
     "frequency=weekly&data[0]=value&facets[duoarea][]=NUS&facets[product][]=EPC0&facets[process][]=SAX" +
     "&sort[0][column]=period&sort[0][direction]=desc&length=60&api_key=" +
     encodeURIComponent(apiKey);
-  const payload = await fetchJson<{ response?: { data?: Array<Record<string, unknown>> } }>(url, {}, "eia");
+  const payload = await fetchJson<{ response?: { data?: Array<Record<string, unknown>> } }>(
+    url,
+    { headers: { "user-agent": EIA_USER_AGENT, accept: "application/json" } },
+    "eia"
+  );
   const points: NumPoint[] = [];
   for (const row of payload.response?.data ?? []) {
     const period = typeof row.period === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.period) ? row.period : null;
