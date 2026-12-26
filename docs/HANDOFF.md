@@ -13,10 +13,10 @@ Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident)
 |---|---|---|
 | DNS | Cloudflare zone `financeaxiom.com` | `financeaxiom.com` and `www` CNAME to `open-finance-pulse.pages.dev`; `api` CNAME to the apex; all proxied |
 | Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `55881e43` = `main` `21e3c57` (do not roll back to earlier ones, see Rollback below); domains `financeaxiom.com`, `www.financeaxiom.com` |
-| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `63058e3b` = `main` `21e3c57` (same code as `d0a62bba`; created when the unused secrets were deleted on 2026-12-27; no rollback past `d0a62bba`, see Rollback below); routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
+| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `eb3637a3` = `main` `251ac72` (ingest status and `/api/health`, 2026-12-27); previous version `63058e3b`; no rollback past `d0a62bba`, see Rollback below; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
 | Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | The only queues of this project; `ofp-push` / `ofp-push-dlq` were deleted 2026-12-27 |
 | Crons | `*/10` SEC (10 issuers, one job each); `0 */3` macro (BLS, ECB, EIA, FRB, BEA) | Deployed 2026-12-20 |
-| DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0009` applied (CLI history); removed/changed rows in schema `ofp_archive`. Size 14 MB after the 2026-12-19/20 cleanup (was 789 MB, over the 500 MB Free quota) |
+| DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0010` applied (CLI history); removed/changed rows in schema `ofp_archive`. Size 14 MB after the 2026-12-19/20 cleanup (was 789 MB, over the 500 MB Free quota) |
 | Supabase Auth | No longer used by the site | `disable_signup = true`, no users (the last 3 were deleted 2026-12-27). Legacy `anon` / `service_role` API keys disabled 2026-12-27 |
 
 Worker secrets (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`, `SEC_USER_AGENT`. The
@@ -123,9 +123,14 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
   - A queue message that is acknowledged is not proof of success: failed SEC jobs and permanent
     upstream errors are acknowledged too.
   - Not covered: a source that answers normally but stops publishing new periods.
-- **EIA is down since 2026-12-18**: `api.eia.gov` answers every request with HTTP 403 "Access
-  Denied", to the worker (own key) and to a PC in Korea (`DEMO_KEY`); the cause is unknown. The site
-  keeps showing the last value (week of 2026-12-11).
+- **EIA needs a declared client name**: since 2026-12-18 `api.eia.gov` answers HTTP 403 "Access
+  Denied" to clients that do not say who they are. The last success of the worker, which sent no
+  `User-Agent`, was 2026-12-18 18:03 UTC. EIA published no notice; other projects report that a name
+  with a contact URL is accepted (koala73/worldmonitor#12706, Cujuju/electricity-map#50), so
+  `sources/eia.ts` sends `FinanceAxiom/1.0 (+https://financeaxiom.com)`. Each run reads 60 weeks,
+  so the first success also fills the missed weeks.
+  - Testing by hand: the key and quota check comes before this block. A 429 or `API_KEY_MISSING`
+    says nothing about the client name, and `DEMO_KEY` runs out after a few requests.
 - **Cloudflare-only option** (D1 instead of Supabase) was analysed but not started: the data
   layer (`services/postgres.ts`, `services/ingestDb.ts`, migrations, PGlite tests) would have to
   be rewritten. Without accounts there is no auth or email part left.
