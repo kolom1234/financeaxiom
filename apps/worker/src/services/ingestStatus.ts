@@ -7,9 +7,12 @@ import { withDb, type PgClient } from "./db";
 /**
  * How long a job may go without a success before it counts as stale. Single
  * failures are normal (SEC 429, BEA 503) and covered by the next run or a
- * retry: SEC runs every 10 minutes, macro sources every 3 hours.
+ * retry: SEC runs every 10 minutes, macro sources every 3 hours, the database
+ * backup once a day.
  */
-export const MAX_AGE_MINUTES = { SEC: 2 * 60, MACRO: 12 * 60 } as const;
+export const MAX_AGE_MINUTES = { SEC: 2 * 60, MACRO: 12 * 60, BACKUP: 36 * 60 } as const;
+
+export const BACKUP_JOB = "BACKUP";
 
 export type JobState = "ok" | "stale" | "pending";
 
@@ -38,6 +41,9 @@ function secJob(cik: string): string {
 
 /** Status key of a queue message; null for a message that covers no single job. */
 export function ingestJobKey(message: IngestQueueMessage): string | null {
+  if (message.job === "BACKUP_DB") {
+    return BACKUP_JOB;
+  }
   const { cik, source } = message.params;
   if (message.job === "INGEST_SEC") {
     return typeof cik === "string" ? secJob(cik) : null;
@@ -78,7 +84,8 @@ export function evaluateIngestHealth(rows: StatusRow[], now: Date): IngestHealth
       name: company.entity,
       maxAge: MAX_AGE_MINUTES.SEC
     })),
-    ...MACRO_SOURCES.map((source) => ({ job: `MACRO:${source}`, name: source as string, maxAge: MAX_AGE_MINUTES.MACRO }))
+    ...MACRO_SOURCES.map((source) => ({ job: `MACRO:${source}`, name: source as string, maxAge: MAX_AGE_MINUTES.MACRO })),
+    { job: BACKUP_JOB, name: "Database backup", maxAge: MAX_AGE_MINUTES.BACKUP }
   ];
 
   const jobs = expected.map(({ job, name, maxAge }): JobHealth => {

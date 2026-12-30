@@ -20,14 +20,15 @@ function formatTime(iso) {
   return `${time} (한국 시간)`;
 }
 
-const jobLine = (job) => `- ${job.name}: 마지막 성공 ${formatTime(job.last_success_at)}`;
+const nameOf = (job) => (job.job === "BACKUP" ? "DB 백업" : job.name);
+const jobLine = (job) => `- ${nameOf(job)}: 마지막 성공 ${formatTime(job.last_success_at)}`;
 
 function jobProblem(job) {
   const hours = job.max_age_minutes / 60;
-  const label = job.job.startsWith("SEC:") ? `SEC 공시 (${job.name})` : job.name;
+  const label = job.job.startsWith("SEC:") ? `SEC 공시 (${job.name}) 수집이` : job.job === "BACKUP" ? "DB 백업이" : `${job.name} 수집이`;
   return {
     key: job.job,
-    title: `[장애] ${label} 수집이 ${hours}시간 넘게 성공하지 못했습니다`,
+    title: `[장애] ${label} ${hours}시간 넘게 성공하지 못했습니다`,
     detail: jobLine(job)
   };
 }

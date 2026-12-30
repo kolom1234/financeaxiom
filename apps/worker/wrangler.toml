@@ -16,7 +16,7 @@ enabled = true
 
 [triggers]
 # Must match CRON in src/ingest/schedule.ts (enforced by test/unit/scheduler.test.ts).
-crons = ["*/10 * * * *", "0 */3 * * *"]
+crons = ["*/10 * * * *", "0 */3 * * *", "30 18 * * *"]
 
 [vars]
 ALLOWED_ORIGINS = "https://financeaxiom.com,https://www.financeaxiom.com,https://open-finance-pulse.pages.dev"
@@ -24,6 +24,11 @@ ALLOWED_ORIGINS = "https://financeaxiom.com,https://www.financeaxiom.com,https:/
 [[kv_namespaces]]
 binding = "OFP_KV"
 id = "425a66654bba4f48b8866dbbb27f2587"
+
+# Daily database backups (docs/BACKUP_RESTORE.md). Private: no public access, no route.
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "ofp-backups"
 
 [[queues.producers]]
 queue = "ofp-ingest"

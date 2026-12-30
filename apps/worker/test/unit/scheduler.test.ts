@@ -34,6 +34,10 @@ describe("scheduled cron dispatch", () => {
     expect(ingest.every((message) => message.job === "INGEST_MACRO")).toBe(true);
   });
 
+  it("enqueues one database backup on the daily cron", () => {
+    expect(buildScheduledMessages(CRON.backup, "run").ingest).toEqual([{ job: "BACKUP_DB", run_id: "run", params: {} }]);
+  });
+
   it("schedules no GDELT or retention jobs (removed)", () => {
     for (const cron of ["*/5 * * * *", "17 4 * * *"]) {
       expect(buildScheduledMessages(cron, "run").ingest).toEqual([]);

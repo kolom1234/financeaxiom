@@ -15,8 +15,9 @@ Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident)
 | Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `55881e43` = `main` `21e3c57` (do not roll back to earlier ones, see Rollback below); domains `financeaxiom.com`, `www.financeaxiom.com` |
 | API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `781d94f2` = `main` `5db5099` (client name for EIA, 2026-12-27); previous version `eb3637a3`; no rollback past `d0a62bba`, see Rollback below; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
 | Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | The only queues of this project; `ofp-push` / `ofp-push-dlq` were deleted 2026-12-27 |
-| Crons | `*/10` SEC (10 issuers, one job each); `0 */3` macro (BLS, ECB, EIA, FRB, BEA) | Deployed 2026-12-20 |
-| DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no scheduled backups**) via Hyperdrive | Migrations `0001`-`0010` applied (CLI history); removed/changed rows in schema `ofp_archive`. Size 14 MB after the 2026-12-19/20 cleanup (was 789 MB, over the 500 MB Free quota) |
+| Crons | `*/10` SEC (10 issuers, one job each); `0 */3` macro (BLS, ECB, EIA, FRB, BEA); `30 18` daily database backup | SEC and macro deployed 2026-12-20 |
+| Backups | R2 bucket `ofp-backups` (private) | One file a day (90 days) and one a month (kept), locked for 30 days; see `docs/BACKUP_RESTORE.md` |
+| DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no backups by Supabase**) via Hyperdrive | Migrations `0001`-`0010` applied (CLI history); removed/changed rows in schema `ofp_archive`. Size 14 MB after the 2026-12-19/20 cleanup (was 789 MB, over the 500 MB Free quota) |
 | Supabase Auth | No longer used by the site | `disable_signup = true`, no users (the last 3 were deleted 2026-12-27). Legacy `anon` / `service_role` API keys disabled 2026-12-27 |
 
 Worker secrets (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`, `SEC_USER_AGENT`. The
@@ -111,13 +112,16 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
     signing key revokes them. Do that if one ever leaks;
   - the 2026-12-19 backup still holds the deleted accounts' data. Delete the backup once it is no
     longer needed, and cover it when answering a deletion request.
-- **Supabase Free plan**: no automatic backups; a heavy migration saturated it on 2026-12-11.
+- **Backups**: the worker stores every table in R2 once a day; how to restore is in
+  `docs/BACKUP_RESTORE.md`. Up to a day of data can be lost; most of it is collected again.
+- **Supabase Free plan**: no backups by Supabase; a heavy migration saturated it on 2026-12-11.
   Take a manual backup before risky changes (`supabase db dump --linked`, Docker running).
 - **Alerting**: `.github/workflows/health-watch.yml` checks the site and `/api/health` from
   outside Cloudflare and keeps one GitHub issue per outage, assigned to the repository owner
   (e-mail on opening and on closing). An SEC issuer is overdue after 2 hours without a success, a
-  macro source after 12 (`MAX_AGE_MINUTES` in `apps/worker/src/services/ingestStatus.ts`). The
-  worker keeps the last success per job in `ingest_status` (migration `0010`).
+  macro source after 12, the daily backup after 36 (`MAX_AGE_MINUTES` in
+  `apps/worker/src/services/ingestStatus.ts`). The worker keeps the last success per job in
+  `ingest_status` (migration `0010`).
   - The issues are public, like the repository. Error details are only in the Workers Logs
     (`queue_job_failed`).
   - A queue message that is acknowledged is not proof of success: failed SEC jobs and permanent
