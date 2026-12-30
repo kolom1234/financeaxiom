@@ -197,8 +197,11 @@ describe("preflight SQL predicts the effect of 0005-0007 on a production-like da
 });
 
 describe("preflight 2 detects GDELT rows 0002 has not migrated", () => {
-  it("counts a legacy row until 0002 runs", async () => {
+  beforeAll(async () => {
     await resetTestDb({ seed: true, migrationsUpTo: "0004" });
+  });
+
+  it("counts a legacy row until 0002 runs", async () => {
     await testDb().exec(`
       insert into content_items (item_type, event_time, headline_generated, external_url, source_id, license_id)
       select 'gdelt_link', now(), 'NVIDIA mentions spike (6h window): 84 mentions', 'https://www.gdeltproject.org/',

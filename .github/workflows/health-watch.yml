@@ -4,8 +4,9 @@ name: Health watch
 # one GitHub issue per outage (scripts/monitor/health-watch.mjs).
 on:
   schedule:
-    # Off the full hour, when GitHub delays scheduled runs the most.
-    - cron: "17 * * * *"
+    # GitHub skips many scheduled runs: once an hour gave 13 runs in 93 hours (2026-12-26 to
+    # 12-30). Hence three slots an hour, off the full hour, when delays are worst.
+    - cron: "7,27,47 * * * *"
   workflow_dispatch:
 
 permissions:
