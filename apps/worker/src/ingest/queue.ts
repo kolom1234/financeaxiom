@@ -1,5 +1,6 @@
+import { runBackup } from "../services/backup";
 import { withDb, type PgClient } from "../services/db";
-import { deliveredData, ingestJobKey, recordIngestAttempt, recordIngestSuccess } from "../services/ingestStatus";
+import { BACKUP_JOB, deliveredData, ingestJobKey, recordIngestAttempt, recordIngestSuccess } from "../services/ingestStatus";
 import { describeError, logEvent } from "../services/log";
 import type { Env, IngestQueueMessage, MacroSource } from "../types";
 import { ingestBea } from "./sources/bea";
@@ -42,21 +43,29 @@ async function recordStatus(client: PgClient, job: string, result: SourceRunResu
   }
 }
 
-/** Called when a job failed, on its own connection (the job's one is closed by then). */
-export async function recordFailedRun(message: IngestQueueMessage, env: Env): Promise<void> {
-  const job = ingestJobKey(message);
-  if (!job) {
-    return;
-  }
+/** The same on its own connection, for when the job's one is closed. */
+async function recordOnNewConnection(
+  env: Env,
+  job: string,
+  write: (client: PgClient, job: string) => Promise<void>
+): Promise<void> {
   try {
-    await withDb(env, (client) => recordIngestAttempt(client, job));
+    await withDb(env, (client) => write(client, job));
   } catch (error) {
     logEvent("error", "ingest_status_write_failed", { ingest_job: job, ...describeError(error) });
   }
 }
 
+/** Called when a job failed. */
+export async function recordFailedRun(message: IngestQueueMessage, env: Env): Promise<void> {
+  const job = ingestJobKey(message);
+  if (job) {
+    await recordOnNewConnection(env, job, recordIngestAttempt);
+  }
+}
+
 /**
- * Runs one ingest job. Any failure throws, so the queue retries the message
+ * Runs one job. Any failure throws, so the queue retries the message
  * with backoff and eventually dead-letters it; nothing is silently replaced
  * with placeholder data.
  */
@@ -74,6 +83,12 @@ async function runJob(message: IngestQueueMessage, env: Env): Promise<SourceRunR
     case "RECOMPUTE_DERIVED":
       // Retired job type; derived series are computed during ingestion.
       return [];
+    case "BACKUP_DB": {
+      const backup = await runBackup(env);
+      logEvent("info", "backup_completed", { run_id: message.run_id, ...backup });
+      await recordOnNewConnection(env, BACKUP_JOB, recordIngestSuccess);
+      return [];
+    }
     case "INGEST_SEC": {
       const cik = typeof message.params.cik === "string" ? message.params.cik : "";
       if (!/^\d{1,10}$/.test(cik)) {

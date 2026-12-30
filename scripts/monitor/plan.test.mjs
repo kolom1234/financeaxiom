@@ -29,6 +29,14 @@ test("recovery closes only the recovered issue; a new outage is reported next to
   assert.deepEqual(plan.close, [{ number: 8, key: "MACRO:BLS" }]);
 });
 
+test("an overdue backup opens its own issue", () => {
+  const backup = { job: "BACKUP", name: "Database backup", state: "stale", last_success_at: "2026-12-30T18:30:20.000Z", max_age_minutes: 2160 };
+  const [problem] = planAlerts({ site: up, api: api(backup) }, []).open;
+  assert.equal(problem.key, "BACKUP");
+  assert.equal(problem.title, "[장애] DB 백업이 36시간 넘게 성공하지 못했습니다");
+  assert.match(problem.detail, /^- DB 백업: 마지막 성공 2026-12-31 03:30/);
+});
+
 test("a job that has not run yet is not an outage", () => {
   assert.deepEqual(planAlerts({ site: up, api: api(job("SEC:nvidia", "pending")) }, []).open, []);
 });

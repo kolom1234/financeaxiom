@@ -1,10 +1,12 @@
-import type { DurableObjectNamespace, KVNamespace, Queue } from "@cloudflare/workers-types";
+import type { DurableObjectNamespace, KVNamespace, Queue, R2Bucket } from "@cloudflare/workers-types";
 import type { CommercialStatus, EntityPayload, FeedItemPayload, LicensePayload, SourcePayload } from "@ofp/shared";
 
 export interface Env {
   OFP_KV?: KVNamespace;
   HYPERDRIVE?: unknown;
   INGEST_QUEUE?: Queue<IngestQueueMessage>;
+  /** Database backups (services/backup.ts). No route reads or serves this bucket. */
+  BACKUPS?: R2Bucket;
   SEC_LIMITER_DO?: DurableObjectNamespace;
   RATE_LIMITER_DO?: DurableObjectNamespace;
   SEC_USER_AGENT?: string;
@@ -103,11 +105,12 @@ export type MacroSource = "BLS" | "EIA" | "ECB" | "FRB" | "BEA";
 export interface IngestQueueMessage {
   /**
    * INGEST_SEC: params.cik. INGEST_MACRO: params.source (one source per message).
+   * BACKUP_DB: no params.
    * RECOMPUTE_DERIVED is retired (derived series are computed during ingest);
    * messages still in flight are acknowledged as no-ops. Messages of removed
    * jobs (INGEST_GDELT, MAINTENANCE_RETENTION) are dropped as unsupported.
    */
-  job: "INGEST_SEC" | "INGEST_MACRO" | "RECOMPUTE_DERIVED";
+  job: "INGEST_SEC" | "INGEST_MACRO" | "BACKUP_DB" | "RECOMPUTE_DERIVED";
   run_id: string;
   params: Record<string, unknown>;
 }

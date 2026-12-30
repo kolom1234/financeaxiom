@@ -125,13 +125,14 @@ describe("ingest status and /api/health", () => {
         { job: "SEC:apple", last_success_at: ago(121), created_at: ago(9999) },
         { job: "MACRO:BLS", last_success_at: ago(719), created_at: ago(9999) },
         { job: "MACRO:EIA", last_success_at: null, created_at: ago(721) },
-        { job: "MACRO:BEA", last_success_at: null, created_at: ago(5) }
+        { job: "MACRO:BEA", last_success_at: null, created_at: ago(5) },
+        { job: "BACKUP", last_success_at: ago(36 * 60 + 1), created_at: ago(9999) }
       ],
       now
     );
     const states = Object.fromEntries(result.jobs.map((job) => [job.job, job.state]));
-    expect(states).toMatchObject({ "SEC:nvidia": "ok", "SEC:apple": "stale", "MACRO:BLS": "ok", "MACRO:EIA": "stale", "MACRO:BEA": "ok", "MACRO:FRB": "pending" });
-    expect(result.jobs).toHaveLength(15);
+    expect(states).toMatchObject({ "SEC:nvidia": "ok", "SEC:apple": "stale", "MACRO:BLS": "ok", "MACRO:EIA": "stale", "MACRO:BEA": "ok", "MACRO:FRB": "pending", BACKUP: "stale" });
+    expect(result.jobs).toHaveLength(16);
     expect(result.status).toBe("stale");
   });
 

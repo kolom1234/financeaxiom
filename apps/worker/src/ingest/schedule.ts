@@ -6,12 +6,14 @@ import { MACRO_SOURCES } from "./types";
 export const CRON = {
   /** Every tracked issuer every 10 minutes: one paced submissions request each. */
   sec: "*/10 * * * *",
-  macro: "0 */3 * * *"
+  macro: "0 */3 * * *",
+  /** Daily database backup, half an hour after a macro run so that it holds that run's data (03:30 in Korea). */
+  backup: "30 18 * * *"
 } as const;
 
 /**
  * Messages for a cron tick. An unknown/empty cron (manual trigger) enqueues
- * every ingest job.
+ * every job.
  */
 export function buildScheduledMessages(
   cron: string | undefined,
@@ -29,6 +31,9 @@ export function buildScheduledMessages(
     for (const source of MACRO_SOURCES) {
       ingest.push({ job: "INGEST_MACRO", run_id: runId, params: { source } });
     }
+  }
+  if (all || cron === CRON.backup) {
+    ingest.push({ job: "BACKUP_DB", run_id: runId, params: {} });
   }
   return { ingest };
 }
