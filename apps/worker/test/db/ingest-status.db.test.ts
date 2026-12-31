@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index";
 import { handleIngestJob } from "../../src/ingest/queue";
+import { CRON } from "../../src/ingest/schedule";
 import { evaluateIngestHealth } from "../../src/services/ingestStatus";
 import { createMockEnv } from "../helpers/mockEnv";
 import { resetTestDb, setDbConnectFailure, testDb } from "../helpers/pgDb";
@@ -126,13 +127,14 @@ describe("ingest status and /api/health", () => {
         { job: "MACRO:BLS", last_success_at: ago(719), created_at: ago(9999) },
         { job: "MACRO:EIA", last_success_at: null, created_at: ago(721) },
         { job: "MACRO:BEA", last_success_at: null, created_at: ago(5) },
-        { job: "BACKUP", last_success_at: ago(36 * 60 + 1), created_at: ago(9999) }
+        { job: "BACKUP", last_success_at: ago(36 * 60 + 1), created_at: ago(9999) },
+        { job: "WATCH", last_success_at: ago(61), created_at: ago(9999) }
       ],
       now
     );
     const states = Object.fromEntries(result.jobs.map((job) => [job.job, job.state]));
-    expect(states).toMatchObject({ "SEC:nvidia": "ok", "SEC:apple": "stale", "MACRO:BLS": "ok", "MACRO:EIA": "stale", "MACRO:BEA": "ok", "MACRO:FRB": "pending", BACKUP: "stale" });
-    expect(result.jobs).toHaveLength(16);
+    expect(states).toMatchObject({ "SEC:nvidia": "ok", "SEC:apple": "stale", "MACRO:BLS": "ok", "MACRO:EIA": "stale", "MACRO:BEA": "ok", "MACRO:FRB": "pending", BACKUP: "stale", WATCH: "stale" });
+    expect(result.jobs).toHaveLength(17);
     expect(result.status).toBe("stale");
   });
 
@@ -148,6 +150,65 @@ describe("ingest status and /api/health", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     setDbConnectFailure(true);
     expect((await health()).status).toBe(503);
+  });
+
+  describe("start of the health watch", () => {
+    const tick = (cron: string, overrides: Partial<Env> = {}) =>
+      worker.scheduled({ cron, scheduledTime: Date.now(), noRetry: () => undefined } as any, {
+        ...env(),
+        INGEST_QUEUE: { sendBatch: async () => undefined } as unknown as Env["INGEST_QUEUE"],
+        GITHUB_WATCH_TOKEN: "test-token",
+        ...overrides
+      });
+
+    it("asks GitHub to run the workflow on the 10-minute cron only, and records it", async () => {
+      upstream(() => new Response(null, { status: 204 }));
+      await tick(CRON.macro);
+      await tick(CRON.backup);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+
+      await tick(CRON.sec);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0]!;
+      expect(String(url)).toBe("https://api.github.com/repos/kolom1234/financeaxiom/actions/workflows/health-watch.yml/dispatches");
+      expect(init).toMatchObject({ method: "POST", body: '{"ref":"main"}' });
+      const headers = new Headers(init?.headers);
+      expect(headers.get("authorization")).toBe("Bearer test-token");
+      expect(headers.get("user-agent")).toBeTruthy();
+      expect(await statusOf("WATCH")).toEqual({ succeeded: true });
+    });
+
+    it("an expired or missing token is logged without the token, registers the job and leaves collection running", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const sendBatch = vi.fn(async () => undefined);
+      const queue = { INGEST_QUEUE: { sendBatch } as unknown as Env["INGEST_QUEUE"] };
+      upstream(() => new Response("Bad credentials", { status: 401 }));
+      await tick(CRON.sec, queue);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      await tick(CRON.sec, { ...queue, GITHUB_WATCH_TOKEN: undefined });
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+
+      expect(sendBatch).toHaveBeenCalledTimes(2);
+      expect(await statusOf("WATCH")).toEqual({ succeeded: false });
+      const lines = log.mock.calls.map(([line]) => String(line));
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toContain("github: HTTP 401");
+      expect(lines.join()).not.toContain("test-token");
+    });
+
+    it("still starts when the queue and the database are down", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      setDbConnectFailure(true);
+      let answered = false;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        answered = true;
+        return new Response(null, { status: 204 });
+      });
+      const broken = { sendBatch: async () => Promise.reject(new Error("queue down")) } as unknown as Env["INGEST_QUEUE"];
+      await expect(tick(CRON.sec, { INGEST_QUEUE: broken })).rejects.toThrow("queue down");
+      expect(answered).toBe(true);
+    });
   });
 
   it("migration 0010 carries over the last EIA write, and is safe to run again", async () => {

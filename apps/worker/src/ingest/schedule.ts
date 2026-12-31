@@ -4,7 +4,7 @@ import { MACRO_SOURCES } from "./types";
 
 /** Cron expressions must match apps/worker/wrangler.toml [triggers]. */
 export const CRON = {
-  /** Every tracked issuer every 10 minutes: one paced submissions request each. */
+  /** Every tracked issuer every 10 minutes: one paced submissions request each. Also starts the health watch. */
   sec: "*/10 * * * *",
   macro: "0 */3 * * *",
   /** Daily database backup, half an hour after a macro run so that it holds that run's data (03:30 in Korea). */

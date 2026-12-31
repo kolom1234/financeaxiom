@@ -9,9 +9,10 @@ import { handleSeries } from "./routes/series";
 import { HttpError, clientIp, corsHeaders, errorJson, formatRetryAfterSeconds } from "./routes/utils";
 import { RateLimiterDO } from "./do/rateLimiter";
 import { SecLimiterDO } from "./do/secLimiter";
-import { buildScheduledMessages } from "./ingest/schedule";
+import { CRON, buildScheduledMessages } from "./ingest/schedule";
 import { handleIngestJob, isIngestMessage, recordFailedRun } from "./ingest/queue";
 import { DbUnavailableError } from "./services/db";
+import { startHealthWatch } from "./services/healthWatch";
 import { describeError, logEvent } from "./services/log";
 import { checkRateLimit, rateLimitKey, type RateLimitConfig } from "./services/rateLimit";
 import type { Env, IngestQueueMessage } from "./types";
@@ -249,6 +250,17 @@ async function handleQueueBatch(batch: MessageBatch<IngestQueueMessage>, env: En
 }
 
 async function handleScheduled(controller: ScheduledController, env: Env): Promise<void> {
+  // The health watch does not go through the queue, and is waited for even if the queue fails:
+  // that is when it is needed.
+  const watch = controller.cron === CRON.sec ? startHealthWatch(env) : undefined;
+  try {
+    await enqueueJobs(controller, env);
+  } finally {
+    await watch;
+  }
+}
+
+async function enqueueJobs(controller: ScheduledController, env: Env): Promise<void> {
   const { ingest } = buildScheduledMessages(controller.cron, crypto.randomUUID());
   if (ingest.length > 0) {
     if (!env.INGEST_QUEUE) {
