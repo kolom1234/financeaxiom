@@ -43,8 +43,8 @@ async function recordStatus(client: PgClient, job: string, result: SourceRunResu
   }
 }
 
-/** The same on its own connection, for when the job's one is closed. */
-async function recordOnNewConnection(
+/** The same on its own connection, for when the job's one is closed or it had none. */
+export async function recordOnNewConnection(
   env: Env,
   job: string,
   write: (client: PgClient, job: string) => Promise<void>

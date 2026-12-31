@@ -7,12 +7,13 @@ import { withDb, type PgClient } from "./db";
 /**
  * How long a job may go without a success before it counts as stale. Single
  * failures are normal (SEC 429, BEA 503) and covered by the next run or a
- * retry: SEC runs every 10 minutes, macro sources every 3 hours, the database
- * backup once a day.
+ * retry: SEC and the start of the health watch run every 10 minutes, macro
+ * sources every 3 hours, the database backup once a day.
  */
-export const MAX_AGE_MINUTES = { SEC: 2 * 60, MACRO: 12 * 60, BACKUP: 36 * 60 } as const;
+export const MAX_AGE_MINUTES = { SEC: 2 * 60, MACRO: 12 * 60, BACKUP: 36 * 60, WATCH: 60 } as const;
 
 export const BACKUP_JOB = "BACKUP";
+export const WATCH_JOB = "WATCH";
 
 export type JobState = "ok" | "stale" | "pending";
 
@@ -85,7 +86,8 @@ export function evaluateIngestHealth(rows: StatusRow[], now: Date): IngestHealth
       maxAge: MAX_AGE_MINUTES.SEC
     })),
     ...MACRO_SOURCES.map((source) => ({ job: `MACRO:${source}`, name: source as string, maxAge: MAX_AGE_MINUTES.MACRO })),
-    { job: BACKUP_JOB, name: "Database backup", maxAge: MAX_AGE_MINUTES.BACKUP }
+    { job: BACKUP_JOB, name: "Database backup", maxAge: MAX_AGE_MINUTES.BACKUP },
+    { job: WATCH_JOB, name: "Start of the health watch", maxAge: MAX_AGE_MINUTES.WATCH }
   ];
 
   const jobs = expected.map(({ job, name, maxAge }): JobHealth => {

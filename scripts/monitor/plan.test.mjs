@@ -37,6 +37,14 @@ test("an overdue backup opens its own issue", () => {
   assert.match(problem.detail, /^- DB 백업: 마지막 성공 2026-12-31 03:30/);
 });
 
+test("a watch that the Worker no longer starts opens an issue that names the token", () => {
+  const watch = { job: "WATCH", name: "Start of the health watch", state: "stale", last_success_at: "2026-12-31T11:01:00.000Z", max_age_minutes: 60 };
+  const [problem] = planAlerts({ site: up, api: api(watch) }, []).open;
+  assert.equal(problem.key, "WATCH");
+  assert.equal(problem.title, "[장애] 장애 점검이 제때 시작되지 않고 있습니다");
+  assert.match(problem.detail, /2026-12-31 20:01 \(한국 시간\)[\s\S]*GITHUB_WATCH_TOKEN/);
+});
+
 test("a job that has not run yet is not an outage", () => {
   assert.deepEqual(planAlerts({ site: up, api: api(job("SEC:nvidia", "pending")) }, []).open, []);
 });

@@ -1,5 +1,5 @@
 /**
- * Hourly outside check of the site, the API and the ingest jobs, run by
+ * Outside check of the site, the API and the ingest jobs, run by
  * .github/workflows/health-watch.yml. Opens a GitHub issue when something is
  * down or stale and closes it on recovery; GitHub e-mails the repository owner
  * for both. Without GITHUB_TOKEN it only prints what it would do:
@@ -69,10 +69,11 @@ async function github(method, path, body) {
 }
 
 function issueBody(problem) {
+  const event = problem.key === "WATCH" ? "health_watch_start_failed" : "queue_job_failed";
   return [
     problem.detail,
     "",
-    "원인은 Cloudflare 대시보드의 Worker 로그에서 `queue_job_failed`를 찾아보면 나옵니다. 복구되면 이 이슈는 자동으로 닫힙니다.",
+    "원인은 Cloudflare 대시보드의 Worker 로그에서 `${event}`를 찾아보면 나옵니다. 복구되면 이 이슈는 자동으로 닫힙니다.",
     "",
     `확인한 실행: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`,
     marker(problem.key)

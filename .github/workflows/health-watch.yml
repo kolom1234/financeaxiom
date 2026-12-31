@@ -3,11 +3,11 @@ name: Health watch
 # Checks the site, the API and the ingest jobs from outside Cloudflare and keeps
 # one GitHub issue per outage (scripts/monitor/health-watch.mjs).
 on:
-  schedule:
-    # GitHub skips many scheduled runs: once an hour gave 13 runs in 93 hours (2026-12-26 to
-    # 12-30). Hence three slots an hour, off the full hour, when delays are worst.
-    - cron: "7,27,47 * * * *"
+  # The Worker starts it every 10 minutes (apps/worker/src/services/healthWatch.ts).
   workflow_dispatch:
+  # In case the Worker cannot: GitHub skips most scheduled runs, so expect hours between them.
+  schedule:
+    - cron: "7,27,47 * * * *"
 
 permissions:
   contents: read

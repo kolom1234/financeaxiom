@@ -17,6 +17,8 @@ export interface Env {
   EIA_API_KEY?: string;
   /** Optional BLS registration key (500 queries/day instead of 25). */
   BLS_API_KEY?: string;
+  /** GitHub token with write access to the Actions of this repository only (services/healthWatch.ts). */
+  GITHUB_WATCH_TOKEN?: string;
 }
 
 export interface LicenseRecord extends LicensePayload {

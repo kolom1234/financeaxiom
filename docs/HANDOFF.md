@@ -12,15 +12,16 @@ Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident)
 | Part | Where | State |
 |---|---|---|
 | DNS | Cloudflare zone `financeaxiom.com` | `financeaxiom.com` and `www` CNAME to `open-finance-pulse.pages.dev`; `api` CNAME to the apex; all proxied |
-| Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `55881e43` = `main` `21e3c57` (do not roll back to earlier ones, see Rollback below); domains `financeaxiom.com`, `www.financeaxiom.com` |
+| Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `db1aed8e` = `main` `90fedee` (pages for search engines, 2026-12-31); previous `55881e43`, do not roll back past it, see Rollback below; domains `financeaxiom.com`, `www.financeaxiom.com` |
 | API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `f5b9266b` = `main` `b44a688` (daily backup, 2026-12-30); previous version `781d94f2`; no rollback past `d0a62bba`, see Rollback below; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
 | Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | The only queues of this project; `ofp-push` / `ofp-push-dlq` were deleted 2026-12-27 |
-| Crons | `*/10` SEC (10 issuers, one job each); `0 */3` macro (BLS, ECB, EIA, FRB, BEA); `30 18` daily database backup | SEC and macro deployed 2026-12-20, backup 2026-12-30 |
+| Crons | `*/10` SEC (10 issuers, one job each) and the start of the health watch; `0 */3` macro (BLS, ECB, EIA, FRB, BEA); `30 18` daily database backup | SEC and macro deployed 2026-12-20, backup 2026-12-30 |
 | Backups | R2 bucket `ofp-backups` (private) | One file a day (90 days) and one a month (kept), locked for 30 days; see `docs/BACKUP_RESTORE.md` |
 | DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no backups by Supabase**) via Hyperdrive | Migrations `0001`-`0010` applied (CLI history); removed/changed rows in schema `ofp_archive`. Size 14 MB after the 2026-12-19/20 cleanup (was 789 MB, over the 500 MB Free quota) |
 | Supabase Auth | No longer used by the site | `disable_signup = true`, no users (the last 3 were deleted 2026-12-27). Legacy `anon` / `service_role` API keys disabled 2026-12-27 |
 
-Worker secrets (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`, `SEC_USER_AGENT`. The
+Worker secrets (names only): `BEA_API_KEY`, `BLS_API_KEY`, `EIA_API_KEY`, `GITHUB_WATCH_TOKEN`
+(see Alerting below), `SEC_USER_AGENT`. The
 seven left over from accounts and push (`EVENT_HUB_INTERNAL_TOKEN`, `PUSH_DATA_ENC_KEY`,
 `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `VAPID_*`) were deleted 2026-12-27. Keep values
 as secrets: `wrangler deploy` replaces dashboard variables with `[vars]` from `wrangler.toml` (no
@@ -122,17 +123,21 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
 - **Alerting**: `.github/workflows/health-watch.yml` checks the site and `/api/health` from
   outside Cloudflare and keeps one GitHub issue per outage, assigned to the repository owner
   (e-mail on opening and on closing). An SEC issuer is overdue after 2 hours without a success, a
-  macro source after 12, the daily backup after 36 (`MAX_AGE_MINUTES` in
+  macro source after 12, the daily backup after 36, the start of the watch after 1 (`MAX_AGE_MINUTES` in
   `apps/worker/src/services/ingestStatus.ts`). The worker keeps the last success per job in
   `ingest_status` (migration `0010`).
   - The issues are public, like the repository. Error details are only in the Workers Logs
     (`queue_job_failed`).
   - A queue message that is acknowledged is not proof of success: failed SEC jobs and permanent
     upstream errors are acknowledged too.
-  - **Alerts can be hours late**: GitHub skips many scheduled runs. Hourly slots gave 13 runs in 93
-    hours (2026-12-26 to 12-30), typically 7 and at most 11 hours apart. Three slots an hour (since
-    2026-12-30 14:04 UTC) did not help: 3 runs in the first 19 hours, up to 7 hours apart. The check
-    needs a start from outside GitHub's scheduler.
+  - **Who starts it**: the worker, every 10 minutes (`services/healthWatch.ts`), since GitHub skips
+    most scheduled runs: the slots, hourly and later three an hour, gave a run every 5 to 13 hours
+    (2026-12-28 to 12-31), while the worker's 10-minute cron ran 432 of 432 times. GitHub's own
+    schedule stays for the case that the worker cannot start the watch; alerts are then hours late.
+  - **Token**: `GITHUB_WATCH_TOKEN` is a fine-grained GitHub token for this repository only, with
+    "Actions: read and write" and a lifetime of one year. When it expires, the watch reports
+    "장애 점검이 제때 시작되지 않고 있습니다". Create a new one (GitHub > Settings > Developer settings)
+    and store it with `npx wrangler secret put GITHUB_WATCH_TOKEN --config apps/worker/wrangler.toml`.
   - Not covered: a source that answers normally but stops publishing new periods.
 - **Search engines**: `npm run build` writes one HTML file per page with its own title, description
   and canonical address, plus `sitemap.xml` and `404.html` (`apps/web/scripts/prerender.mjs`). The

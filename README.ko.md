@@ -138,7 +138,7 @@ graph TD
 | `GET` | `/api/feed` | `tab`(`latest`, `filings`, `macro`), `query`, `region`별 피드, 커서 페이지네이션 |
 | `GET` | `/api/indicators/key` | 핵심 지표 카드와 스파크라인 |
 | `GET` | `/api/legal` | 사용 중인 소스, 그 라이선스와 법적 고지 |
-| `GET` | `/api/health` | 수집 작업과 DB 백업의 마지막 성공 시각. 기한을 넘긴 작업이 있으면 `data.status`가 `stale` |
+| `GET` | `/api/health` | 수집 작업, DB 백업, 장애 점검 시작의 마지막 성공 시각. 기한을 넘긴 작업이 있으면 `data.status`가 `stale` |
 | `GET` | `/api/entity/:slug` | 엔티티 관련 피드 항목 (허용 라이선스만), 없으면 404 |
 | `GET` | `/api/series/:id` | UUID 또는 코드(예: `US_CPI_YOY`)로 원본/파생 시계열 조회 (허용 라이선스만), `from`/`to` = `YYYY-MM-DD` |
 | `GET` | `/api/f/:accession` | SEC 출처 표기가 포함된 공시 메타데이터, 없으면 404 |
@@ -228,6 +228,7 @@ npm run -w apps/web dev -- --host 127.0.0.1 --port 4173
 | `DATABASE_URL` | Postgres 연결 문자열 (로컬용, 운영은 Hyperdrive) |
 | `SEC_USER_AGENT` | SEC 접근 정책용 user-agent |
 | `BLS_API_KEY` / `BEA_API_KEY` / `EIA_API_KEY` | 상위 API 키. BLS는 키 없이도 되지만 하루 25회로 제한되어 재시도나 적체로 소진될 수 있고, 무료 등록 키는 하루 500회. BEA는 키가 없으면 수집을 건너뜀 |
+| `GITHUB_WATCH_TOKEN` | 운영 전용: 10분마다 장애 점검을 시작하는 GitHub 토큰 (`docs/HANDOFF.md`의 Alerting) |
 | `ALLOWED_ORIGINS` | CORS 허용 목록 |
 | `ALLOW_MEMORY_READ_FALLBACK` | 로컬 전용: DB가 없을 때 내장 샘플 데이터를 제공 |
 
