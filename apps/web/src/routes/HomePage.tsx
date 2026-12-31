@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, PointerEvent } from "react";
+import { Link } from "react-router-dom";
 import type { FeedItemPayload } from "@ofp/shared";
 import { getFeed, getIndicators, type FeedTab, type IndicatorCard } from "../lib/api";
 import { indicatorDelta } from "../lib/indicatorFormat";
@@ -8,6 +9,7 @@ import { LicenseBadge } from "../components/LicenseBadge";
 import { RightPanelIndicators } from "../components/RightPanelIndicators";
 import { SourceBadge } from "../components/SourceBadge";
 import { resolveOpenSourceUrl } from "../lib/feedLinks";
+import { findCompany } from "../lib/siteCatalog";
 
 const tabs: readonly FeedTab[] = ["latest", "filings", "macro"];
 
@@ -572,7 +574,7 @@ export function HomePage(): JSX.Element {
                 <ul className="entity-chip-row" aria-label="Related entities">
                   {item.entities.map((entity) => (
                     <li key={`${item.item_id}-${entity.slug}`} className="entity-chip">
-                      {entity.name}
+                      {findCompany(entity.slug) ? <Link to={`/t/${entity.slug}`}>{entity.name}</Link> : entity.name}
                       {entity.primary_ticker ? <span className="entity-ticker">{entity.primary_ticker}</span> : null}
                     </li>
                   ))}

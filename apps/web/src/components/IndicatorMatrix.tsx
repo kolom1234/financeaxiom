@@ -1,5 +1,7 @@
+import { Link } from "react-router-dom";
 import type { IndicatorCard } from "../lib/api";
 import { indicatorDelta } from "../lib/indicatorFormat";
+import { findIndicator } from "../lib/siteCatalog";
 
 type MiniPoint = {
   x: number;
@@ -102,7 +104,9 @@ export function IndicatorMatrix({
           return (
             <li key={card.series_id} className="matrix-card">
               <div className="matrix-topline">
-                <p className="matrix-title">{card.title}</p>
+                <p className="matrix-title">
+                  {findIndicator(card.series_code) ? <Link to={`/i/${card.series_code}`}>{card.title}</Link> : card.title}
+                </p>
                 <span className={`mini-yoy ${indicatorDelta(card).direction === "down" ? "down" : "up"}`}>{indicatorDelta(card).label}</span>
               </div>
 

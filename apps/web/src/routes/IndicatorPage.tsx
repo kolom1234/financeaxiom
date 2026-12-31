@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getSeries } from "../lib/api";
+import { findIndicator } from "../lib/siteCatalog";
 import { LicenseBadge } from "../components/LicenseBadge";
 import { SourceBadge } from "../components/SourceBadge";
 
@@ -238,12 +239,13 @@ function formatDateTick(value: string): string {
   if (!Number.isFinite(date.getTime())) {
     return "n/a";
   }
-  return new Intl.DateTimeFormat("en-US", { month: "2-digit", day: "2-digit" }).format(date);
+  return new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).format(date);
 }
 
 export function IndicatorPage(): JSX.Element {
   const { seriesId = "" } = useParams();
-  const [mode, setMode] = useState<"raw" | "derived">("raw");
+  const known = findIndicator(seriesId);
+  const [mode, setMode] = useState<"raw" | "derived">(known?.derived ? "derived" : "raw");
   const [payload, setPayload] = useState<SeriesPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -289,10 +291,13 @@ export function IndicatorPage(): JSX.Element {
   const previous = numericRows[numericRows.length - 2] ?? null;
   const minValue = chartValues.length > 0 ? Math.min(...chartValues) : null;
   const maxValue = chartValues.length > 0 ? Math.max(...chartValues) : null;
-  const changePct =
-    latest && previous && Math.abs(previous.value_num ?? 0) > 0.000001
-      ? (((latest.value_num ?? 0) - (previous.value_num ?? 0)) / Math.abs(previous.value_num ?? 0)) * 100
-      : null;
+  // Series in % change by percentage points, as on the dashboard; a "% change of a percentage" misleads.
+  const isPercentSeries = payload?.units.trim() === "%";
+  const change = latest && previous ? (latest.value_num ?? 0) - (previous.value_num ?? 0) : null;
+  const changeText =
+    change === null || (!isPercentSeries && Math.abs(previous?.value_num ?? 0) <= 0.000001)
+      ? "n/a"
+      : `${change > 0 ? "+" : ""}${isPercentSeries ? `${change.toFixed(2)} pp` : `${((change / Math.abs(previous?.value_num ?? 1)) * 100).toFixed(2)}%`}`;
 
   const gridTicks = useMemo(
     () => (minValue === null || maxValue === null ? [] : buildGridTicks(minValue, maxValue, GRID_TICK_COUNT)),
@@ -336,20 +341,25 @@ export function IndicatorPage(): JSX.Element {
   return (
     <section className="page-wrap">
       <header className="glass-panel page-header">
-        <h1>Indicator: {seriesId}</h1>
-        <p className="muted-copy">Mode switch keeps raw and derived series separated for compliance-safe analytics.</p>
-        <div className="tab-row">
-          <button className={`tab-btn ${mode === "raw" ? "active" : ""}`} onClick={() => setMode("raw")} type="button">
-            raw
-          </button>
-          <button
-            className={`tab-btn ${mode === "derived" ? "active" : ""}`}
-            onClick={() => setMode("derived")}
-            type="button"
-          >
-            derived
-          </button>
-        </div>
+        <h1>{known ? known.name : `Indicator: ${seriesId}`}</h1>
+        <p className="muted-copy">
+          {known ? known.description : "Mode switch keeps raw and derived series separated for compliance-safe analytics."}
+        </p>
+        {/* A series exists in one mode only, so the switch is for series whose mode is not known here. */}
+        {known ? null : (
+          <div className="tab-row">
+            <button className={`tab-btn ${mode === "raw" ? "active" : ""}`} onClick={() => setMode("raw")} type="button">
+              raw
+            </button>
+            <button
+              className={`tab-btn ${mode === "derived" ? "active" : ""}`}
+              onClick={() => setMode("derived")}
+              type="button"
+            >
+              derived
+            </button>
+          </div>
+        )}
       </header>
 
       {loading ? <p className="muted-copy">Loading indicator series...</p> : null}
@@ -381,7 +391,7 @@ export function IndicatorPage(): JSX.Element {
               </div>
               <div>
                 <p>Change</p>
-                <strong>{changePct === null ? "n/a" : `${changePct > 0 ? "+" : ""}${changePct.toFixed(2)}%`}</strong>
+                <strong>{changeText}</strong>
                 <span>vs previous point</span>
               </div>
               <div>

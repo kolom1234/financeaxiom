@@ -16,6 +16,7 @@
     "test:integration": "npm run -w apps/worker test:integration",
     "test:db": "npm run -w apps/worker test:db",
     "test:compliance": "npm run -w apps/worker test:compliance",
+    "test:site": "npm run -w apps/web test:site",
     "test:e2e": "npm run -w apps/web test:e2e",
     "test:load:sec": "node scripts/test/load-sec.js",
     "test:release-gate": "node scripts/test/release-gate.js && npm run test:oss-notice-gate",

@@ -1,4 +1,5 @@
-import { Navigate, NavLink, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import { HomePage } from "./routes/HomePage";
 import { EntityPage } from "./routes/EntityPage";
 import { IndicatorPage } from "./routes/IndicatorPage";
@@ -8,8 +9,21 @@ import { PrivacyPage } from "./routes/PrivacyPage";
 import { TermsPage } from "./routes/TermsPage";
 import { NotFoundPage } from "./routes/NotFoundPage";
 import { DisclaimerBlock } from "./components/DisclaimerBlock";
+import { SiteDirectory } from "./components/SiteDirectory";
+import { applyPageMeta } from "./lib/pageHead";
 
 export default function App(): JSX.Element {
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
+
+  useEffect(() => {
+    applyPageMeta(pathname);
+    // A followed link opens the new page at its top; back and forward keep the browser's position.
+    if (navigationType !== "POP") {
+      window.scrollTo(0, 0);
+    }
+  }, [pathname, navigationType]);
+
   return (
     <div className="app-shell">
       <header className="topbar glass-panel">
@@ -34,7 +48,8 @@ export default function App(): JSX.Element {
       </header>
 
       <main className="main-shell">
-        <Routes>
+        {/* The key starts each page afresh: from one company to another, nothing of the first stays. */}
+        <Routes key={pathname}>
           <Route path="/" element={<HomePage />} />
           <Route path="/t/:slug" element={<EntityPage />} />
           <Route path="/i/:seriesId" element={<IndicatorPage />} />
@@ -51,6 +66,7 @@ export default function App(): JSX.Element {
       </main>
 
       <footer className="footer-wrap">
+        <SiteDirectory />
         <DisclaimerBlock />
       </footer>
     </div>

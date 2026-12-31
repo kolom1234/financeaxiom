@@ -171,10 +171,11 @@ Status codes: `400` invalid input, `404` not found, `429` rate limited (`retry-a
 | `npm run test:db` | API and ingestion against real PostgreSQL (PGlite) with every migration applied |
 | `npm run test:compliance` | Compliance gates, incl. behavioural checks against the real schema |
 | `npm run test:e2e` | Frontend flows via Playwright |
+| `npm run test:site` | The built pages as search engines get them: titles, sitemap, 404 page (after `npm run build`) |
 | `npm run test:release-gate` | Runs the compliance + real-Postgres suites and configuration checks (CSP, dead-letter queues, seed content) + OSS notice gate |
 | `npm run gen:oss-notices` | Regenerate `THIRD_PARTY_NOTICES.txt` from lockfile |
 
-CI (`.github/workflows/ci.yml`) runs typecheck, lint, all test suites, build, a Workers bundle dry-run, the release gate and Playwright e2e on every pull request. No prior `npm run build` is required for tests or the dev server (workspace packages resolve from source).
+CI (`.github/workflows/ci.yml`) runs typecheck, lint, all test suites, build, the built-site checks, a Workers bundle dry-run, the release gate and Playwright e2e on every pull request. No prior `npm run build` is required for tests or the dev server (workspace packages resolve from source).
 
 ## 8. Local Development
 
