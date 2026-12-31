@@ -1,42 +1,32 @@
+/**
+ * License gate for dependency updates. What is shipped must be under a permissive license and listed
+ * in THIRD_PARTY_NOTICES.txt. Development tools may also use the licenses in TOOLS_ONLY, since they
+ * are not distributed.
+ */
 const fs = require("fs");
-const path = require("path");
-const { sha256 } = require("../compliance/generate-third-party-notices");
+const { buildNotices, installedPackages, noticesPath, readLockfile, shippedPackages } = require("../compliance/generate-third-party-notices");
 
-function fail(message) {
-  console.error(`[FAIL] ${message}`);
+const PERMISSIVE = ["MIT", "ISC", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "BlueOak-1.0.0", "CC0-1.0"];
+const TOOLS_ONLY = ["LGPL-3.0-or-later", "MPL-2.0", "CC-BY-4.0"];
+
+/** SPDX expression without parentheses: every AND part needs one accepted OR choice. */
+const accepts = (license, accepted) => license.split(" AND ").every((part) => part.split(" OR ").some((id) => accepted.includes(id)));
+
+const lockfile = readLockfile();
+const shipped = shippedPackages(lockfile);
+const shippedLocations = new Set(shipped.map((pkg) => pkg.location));
+const refused = installedPackages(lockfile).filter(
+  (pkg) => !accepts(pkg.license, shippedLocations.has(pkg.location) ? PERMISSIVE : [...PERMISSIVE, ...TOOLS_ONLY])
+);
+const problems = refused.map((pkg) => `${pkg.name}@${pkg.version} has the license "${pkg.license}": review it before accepting it here.`);
+
+const notices = fs.existsSync(noticesPath) ? fs.readFileSync(noticesPath, "utf8").replace(/\r\n/g, "\n") : "";
+if (notices !== buildNotices(lockfile)) {
+  problems.push("THIRD_PARTY_NOTICES.txt does not match the shipped packages. Run `npm run gen:oss-notices`.");
+}
+
+if (problems.length > 0) {
+  problems.forEach((problem) => console.error(`[FAIL] ${problem}`));
   process.exit(1);
 }
-
-const rootDir = path.resolve(__dirname, "..", "..");
-const lockfilePath = path.join(rootDir, "package-lock.json");
-const noticesPath = path.join(rootDir, "THIRD_PARTY_NOTICES.txt");
-
-if (!fs.existsSync(noticesPath)) {
-  fail("THIRD_PARTY_NOTICES.txt is missing. Run `npm run gen:oss-notices`.");
-}
-
-const lockfileRaw = fs.readFileSync(lockfilePath, "utf8");
-const expectedLockHash = sha256(lockfileRaw);
-const notices = fs.readFileSync(noticesPath, "utf8");
-
-const hashMatch = notices.match(/^Lockfile SHA256:\s*([a-f0-9]{64})$/m);
-if (!hashMatch) {
-  fail("THIRD_PARTY_NOTICES.txt does not contain a valid lockfile hash header.");
-}
-
-const noticeLockHash = hashMatch[1];
-if (noticeLockHash !== expectedLockHash) {
-  fail(
-    `THIRD_PARTY_NOTICES.txt is stale. expected lock hash ${expectedLockHash}, found ${noticeLockHash}. Run \`npm run gen:oss-notices\`.`
-  );
-}
-
-if (!notices.includes("@img/sharp-libvips-darwin-arm64@")) {
-  fail("THIRD_PARTY_NOTICES.txt is missing known LGPL package @img/sharp-libvips-darwin-arm64.");
-}
-
-if (!notices.includes("LGPL-3.0-or-later")) {
-  fail("THIRD_PARTY_NOTICES.txt is missing LGPL license declaration text.");
-}
-
-console.log("[PASS] OSS notices file exists and matches current lockfile");
+console.log(`[PASS] Licenses accepted; notices list the ${shipped.length} shipped packages`);

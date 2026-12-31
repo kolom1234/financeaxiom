@@ -158,22 +158,23 @@ graph TD
 | 개인정보 | 계정, 쿠키, 브라우저 저장소, 광고, 분석 도구 없음. 클라이언트 IP는 짧게 유지되는 요청 제한 카운터에만 사용 |
 | 데이터 무결성 | 고유 dedupe 키, 항목 재날짜 지정 금지, 바뀌지 않은 행은 다시 쓰지 않음, 날짜를 맞춘 YoY, ECB 공식 개정치 반영과 감사 기록 |
 | DB 직접 접근 | 모든 public 테이블에 RLS. 브라우저는 Supabase에 직접 접속하지 않음(모든 읽기는 Worker 경유) |
-| OSS 라이선스 준비 | 자동 생성 `THIRD_PARTY_NOTICES.txt`와 lockfile 불일치 게이트 |
+| OSS 라이선스 준비 | 자동 생성 `THIRD_PARTY_NOTICES.txt`와 모든 의존성의 라이선스 게이트 |
 
 ## 7. 품질 게이트 및 테스트 전략
 
 | 명령 | 범위 |
 |---|---|
 | `npm run typecheck` | 전체 워크스페이스 타입 검사 (Worker 테스트 포함) |
-| `npm test` | 단위 + 통합 + 실제 Postgres + 컴플라이언스 테스트 |
+| `npm test` | 단위 + 통합 + 실제 Postgres + 컴플라이언스 + 런타임 테스트 |
 | `npm run test:unit` | 정책 + Worker 단위 테스트 |
 | `npm run test:integration` | Worker 라우트 통합 테스트 |
 | `npm run test:db` | 모든 마이그레이션을 적용한 실제 PostgreSQL(PGlite)에서 API와 수집 검증 |
 | `npm run test:compliance` | 컴플라이언스 게이트와 실제 스키마 대상 동작 검증 |
+| `npm run test:runtime` | 번들한 Worker를 Workers 런타임에서 실제 DB 드라이버로 실행 |
 | `npm run test:e2e` | Playwright 프론트엔드 흐름 |
 | `npm run test:site` | 검색엔진이 받는 빌드 결과 검사: 제목, 사이트맵, 404 페이지 (`npm run build` 이후) |
 | `npm run test:release-gate` | 컴플라이언스 + 실제 Postgres 테스트와 설정 검사(CSP, DLQ, 시드 내용) + OSS 고지 게이트 |
-| `npm run gen:oss-notices` | lockfile 기준 `THIRD_PARTY_NOTICES.txt` 재생성 |
+| `npm run gen:oss-notices` | 배포되는 패키지가 바뀌었을 때 `THIRD_PARTY_NOTICES.txt` 재생성 |
 
 CI(`.github/workflows/ci.yml`)는 모든 PR에서 타입 검사, 린트, 전체 테스트, 빌드, 빌드된 사이트 검사, Workers 번들 dry-run, 릴리스 게이트, Playwright e2e를 실행합니다. 테스트나 개발 서버 실행 전에 `npm run build`를 따로 할 필요는 없습니다(워크스페이스 패키지는 소스에서 바로 해석됨).
 

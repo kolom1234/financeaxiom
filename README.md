@@ -158,22 +158,23 @@ Status codes: `400` invalid input, `404` not found, `429` rate limited (`retry-a
 | Privacy | No accounts, cookies, browser storage, ads or analytics; the client IP is used only for short-lived rate-limit counters |
 | Data integrity | Unique dedupe keys, items never re-dated, unchanged rows never rewritten, date-matched YoY, official ECB revisions applied with an audit trail |
 | Direct DB access | RLS on every public table; the browser never talks to Supabase (all reads go through the worker) |
-| OSS license readiness | Generated `THIRD_PARTY_NOTICES.txt` + stale-lockfile gate |
+| OSS license readiness | Generated `THIRD_PARTY_NOTICES.txt` + license gate for every dependency |
 
 ## 7. Quality Gates and Test Strategy
 
 | Command | Scope |
 |---|---|
 | `npm run typecheck` | Type integrity across all workspaces (worker tests included) |
-| `npm test` | Unit + integration + real-Postgres + compliance suites |
+| `npm test` | Unit + integration + real-Postgres + compliance + runtime suites |
 | `npm run test:unit` | Policy + worker unit tests |
 | `npm run test:integration` | Worker integration route tests |
 | `npm run test:db` | API and ingestion against real PostgreSQL (PGlite) with every migration applied |
 | `npm run test:compliance` | Compliance gates, incl. behavioural checks against the real schema |
+| `npm run test:runtime` | The bundled worker in the Workers runtime with the real database driver |
 | `npm run test:e2e` | Frontend flows via Playwright |
 | `npm run test:site` | The built pages as search engines get them: titles, sitemap, 404 page (after `npm run build`) |
 | `npm run test:release-gate` | Runs the compliance + real-Postgres suites and configuration checks (CSP, dead-letter queues, seed content) + OSS notice gate |
-| `npm run gen:oss-notices` | Regenerate `THIRD_PARTY_NOTICES.txt` from lockfile |
+| `npm run gen:oss-notices` | Regenerate `THIRD_PARTY_NOTICES.txt` when the shipped packages change |
 
 CI (`.github/workflows/ci.yml`) runs typecheck, lint, all test suites, build, the built-site checks, a Workers bundle dry-run, the release gate and Playwright e2e on every pull request. No prior `npm run build` is required for tests or the dev server (workspace packages resolve from source).
 

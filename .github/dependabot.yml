@@ -1,0 +1,40 @@
+# Security updates come at once; they are switched on in the repository settings, not here.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    # Most malicious releases are found and withdrawn within days.
+    cooldown:
+      default-days: 7
+    groups:
+      # First match wins: everything that is not a major release goes into one pull request.
+      minor-and-patch:
+        update-types: [minor, patch]
+      react:
+        patterns: [react, react-dom, "@types/react", "@types/react-dom"]
+      vite:
+        patterns: [vite, "@vitejs/*", vitest]
+    ignore:
+      # Pinned: version 3 does not read supabase/config.toml.
+      - dependency-name: supabase
+      # Follows the Node version of the workflows.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Has to match the version that pg uses.
+      - dependency-name: pg-types
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint supports TypeScript below 6.1.
+      - dependency-name: typescript
+        versions: [">=6.1"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

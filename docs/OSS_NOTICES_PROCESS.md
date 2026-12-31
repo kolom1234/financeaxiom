@@ -10,31 +10,21 @@ This document defines the minimum process for notice/license compliance in build
 
 ## Required Checks Per Release
 
-1. Generate dependency license inventory from the current lockfile.
-2. Flag copyleft or mixed-license packages (for example GPL/LGPL/AGPL/MPL).
-3. Confirm whether distribution model triggers notice/source-offer obligations.
-4. Produce or update shipped notices file(s) for distributed artifacts.
-5. Record review date and reviewer in release notes or compliance log.
+The license gate (`npm run test:oss-notice-gate`, part of the release gate in CI) checks every
+package in `package-lock.json`:
 
-Recommended commands:
+1. Packages that are shipped (reached from the `dependencies` of `apps/*` and `packages/*`) must
+   have a permissive license and be listed in `THIRD_PARTY_NOTICES.txt`.
+2. Development tools are not distributed. They may also use the LGPL, MPL or CC-BY licenses listed
+   in `scripts/test/oss-notice-gate.js`.
+3. A missing or any other license fails. Review it, then add it to the list in that file.
 
-- `npm run gen:oss-notices`
-- `npm run test:oss-notice-gate`
+When the shipped packages change, run `npm run gen:oss-notices` and commit the result. Updates of
+versions alone do not change the file.
 
 ## Current Notable Licenses
 
-- The lockfile currently includes LGPL-related packages under `@img/sharp-*`.
-- These packages require review of distribution context and corresponding notice obligations.
-
-Reference evidence:
-- `package-lock.json:1206`
-- `package-lock.json:1223`
-- `package-lock.json:1560`
-
-## Output Artifacts
-
-- `THIRD_PARTY_NOTICES.txt` (or equivalent) in release artifacts.
-- Compliance review entry in the release checklist.
+- `@img/sharp-*` (LGPL) comes with `wrangler` and is used on developer machines and in CI only.
 
 ## Ownership
 
