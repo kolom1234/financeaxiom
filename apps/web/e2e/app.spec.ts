@@ -121,6 +121,69 @@ test("unknown entity shows not found instead of another company's news", async (
   await expect(page.locator(".feed-list .feed-card")).toHaveCount(0);
 });
 
+test("dashboard links lead to detail pages with their own title and address", async ({ page }) => {
+  const seriesRequests: string[] = [];
+  await page.route("**/api/series/**", async (route) => {
+    seriesRequests.push(new URL(route.request().url()).search);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        data: {
+          series_id: "8a4c3f6e-1d2b-4c5d-9e8f-0a1b2c3d4e5f",
+          title: "US CPI YoY",
+          mode: "derived",
+          units: "%",
+          raw_locked: false,
+          source: { name: "BLS" },
+          license: { code: "BLS_PUBLIC", commercial_status: "allowed", attribution_text: "Source: BLS." },
+          observations: [
+            { obs_date: "2025-12-01", value_raw: "2.8", value_num: 2.8 },
+            { obs_date: "2026-01-01", value_raw: "2.7", value_num: 2.7 }
+          ]
+        }
+      })
+    });
+  });
+  await page.route("**/api/entity/**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true, data: { entity: { slug: "nvidia", name: "NVIDIA", primary_ticker: "NVDA" }, items: [] } })
+    });
+  });
+  const canonical = page.locator('link[rel="canonical"]');
+
+  await page.goto("/");
+  await expect(page).toHaveTitle(/^Open Finance Pulse: /);
+  await expect(canonical).toHaveAttribute("href", "https://financeaxiom.com/");
+
+  // A calculated series is requested as such at once: the API has no raw version of it.
+  await page.getByRole("link", { name: "US CPI YoY" }).click();
+  await expect(page).toHaveTitle("US inflation rate (CPI YoY) | Open Finance Pulse");
+  await expect(canonical).toHaveAttribute("href", "https://financeaxiom.com/i/US_CPI_YOY");
+  await expect(page.getByText("-0.10 pp")).toBeVisible();
+  expect(new Set(seriesRequests)).toEqual(new Set(["?mode=derived"]));
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.goto("/");
+  await page.locator(".entity-chip").getByRole("link", { name: "NVIDIA" }).click();
+  await expect(page).toHaveTitle("NVIDIA (NVDA) SEC filings | Open Finance Pulse");
+  await expect(canonical).toHaveAttribute("href", "https://financeaxiom.com/t/nvidia");
+});
+
+test("pages that do not exist ask search engines not to list them", async ({ page }) => {
+  await page.goto("/nope");
+  await expect(page.getByRole("heading", { name: "Not Found" })).toBeVisible();
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Return Home" }).click();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://financeaxiom.com/");
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+});
+
 test("new web works against the previous API's payloads (Pages can be deployed before the worker)", async ({ page }) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));

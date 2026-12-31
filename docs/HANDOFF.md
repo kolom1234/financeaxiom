@@ -1,11 +1,11 @@
 # Open Finance Pulse Handoff
 
-Last updated: 2026-12-27. Section 0 is the current state and how to continue work on a local
+Last updated: 2026-12-31. Section 0 is the current state and how to continue work on a local
 machine. Everything from section 1 on is history (2026-02 and 2026-11) and may be outdated.
 Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident) and
 `docs/DEPLOY_RUNBOOK_2026-12.md` (deploy, backup, rollback).
 
-## 0) Current state (2026-12-27)
+## 0) Current state (2026-12-31)
 
 ### Production map
 
@@ -13,9 +13,9 @@ Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident)
 |---|---|---|
 | DNS | Cloudflare zone `financeaxiom.com` | `financeaxiom.com` and `www` CNAME to `open-finance-pulse.pages.dev`; `api` CNAME to the apex; all proxied |
 | Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `55881e43` = `main` `21e3c57` (do not roll back to earlier ones, see Rollback below); domains `financeaxiom.com`, `www.financeaxiom.com` |
-| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `781d94f2` = `main` `5db5099` (client name for EIA, 2026-12-27); previous version `eb3637a3`; no rollback past `d0a62bba`, see Rollback below; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
+| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `f5b9266b` = `main` `b44a688` (daily backup, 2026-12-30); previous version `781d94f2`; no rollback past `d0a62bba`, see Rollback below; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
 | Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | The only queues of this project; `ofp-push` / `ofp-push-dlq` were deleted 2026-12-27 |
-| Crons | `*/10` SEC (10 issuers, one job each); `0 */3` macro (BLS, ECB, EIA, FRB, BEA); `30 18` daily database backup | SEC and macro deployed 2026-12-20 |
+| Crons | `*/10` SEC (10 issuers, one job each); `0 */3` macro (BLS, ECB, EIA, FRB, BEA); `30 18` daily database backup | SEC and macro deployed 2026-12-20, backup 2026-12-30 |
 | Backups | R2 bucket `ofp-backups` (private) | One file a day (90 days) and one a month (kept), locked for 30 days; see `docs/BACKUP_RESTORE.md` |
 | DB | Supabase project `mxqjokqvmprlmbnlwfcb` (ap-southeast-2, Postgres 17, **Free plan, no backups by Supabase**) via Hyperdrive | Migrations `0001`-`0010` applied (CLI history); removed/changed rows in schema `ofp_archive`. Size 14 MB after the 2026-12-19/20 cleanup (was 789 MB, over the 500 MB Free quota) |
 | Supabase Auth | No longer used by the site | `disable_signup = true`, no users (the last 3 were deleted 2026-12-27). Legacy `anon` / `service_role` API keys disabled 2026-12-27 |
@@ -70,6 +70,7 @@ npm run typecheck
 npm run lint
 npm run test:release-gate
 npm run -w apps/web test:e2e
+npm run build && npm run test:site   # the built pages, as search engines get them
 ```
 
 Deploy from an up-to-date `main` only (deploys are manual):
@@ -114,6 +115,8 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
     longer needed, and cover it when answering a deletion request.
 - **Backups**: the worker stores every table in R2 once a day; how to restore is in
   `docs/BACKUP_RESTORE.md`. Up to a day of data can be lost; most of it is collected again.
+  The first run (2026-12-30 18:30 UTC) took 10 seconds: 2,634 rows, 107 KB; the downloaded file was
+  complete. Not tried yet: a restore into a new Supabase project.
 - **Supabase Free plan**: no backups by Supabase; a heavy migration saturated it on 2026-12-11.
   Take a manual backup before risky changes (`supabase db dump --linked`, Docker running).
 - **Alerting**: `.github/workflows/health-watch.yml` checks the site and `/api/health` from
@@ -127,9 +130,19 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
   - A queue message that is acknowledged is not proof of success: failed SEC jobs and permanent
     upstream errors are acknowledged too.
   - **Alerts can be hours late**: GitHub skips many scheduled runs. Hourly slots gave 13 runs in 93
-    hours (2026-12-26 to 12-30), typically 7 and at most 11 hours apart. Since then there are three
-    slots an hour; check the effect with `gh run list --workflow health-watch.yml`.
+    hours (2026-12-26 to 12-30), typically 7 and at most 11 hours apart. Three slots an hour (since
+    2026-12-30 14:04 UTC) did not help: 3 runs in the first 19 hours, up to 7 hours apart. The check
+    needs a start from outside GitHub's scheduler.
   - Not covered: a source that answers normally but stops publishing new periods.
+- **Search engines**: `npm run build` writes one HTML file per page with its own title, description
+  and canonical address, plus `sitemap.xml` and `404.html` (`apps/web/scripts/prerender.mjs`). The
+  pages are listed in `apps/web/src/lib/siteCatalog.ts`; a new series or company needs an entry
+  there, and a worker unit test fails without it.
+  - Any other address answers 404, but still starts the app, so old links keep working. Filing pages
+    (`/f/...`) answer 200 and ask not to be listed.
+  - Not done: `www.financeaxiom.com` and `open-finance-pulse.pages.dev` serve the same pages and
+    only name the main address as canonical; a redirect for `www` is a Cloudflare zone rule. The
+    site is not registered in Google Search Console (needs the owner's Google account).
 - **EIA needs a declared client name**: since 2026-12-18 `api.eia.gov` answers HTTP 403 "Access
   Denied" to clients that do not say who they are. The last success of the worker, which sent no
   `User-Agent`, was 2026-12-18 18:03 UTC. EIA published no notice; other projects report that a name

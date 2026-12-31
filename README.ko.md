@@ -171,10 +171,11 @@ graph TD
 | `npm run test:db` | 모든 마이그레이션을 적용한 실제 PostgreSQL(PGlite)에서 API와 수집 검증 |
 | `npm run test:compliance` | 컴플라이언스 게이트와 실제 스키마 대상 동작 검증 |
 | `npm run test:e2e` | Playwright 프론트엔드 흐름 |
+| `npm run test:site` | 검색엔진이 받는 빌드 결과 검사: 제목, 사이트맵, 404 페이지 (`npm run build` 이후) |
 | `npm run test:release-gate` | 컴플라이언스 + 실제 Postgres 테스트와 설정 검사(CSP, DLQ, 시드 내용) + OSS 고지 게이트 |
 | `npm run gen:oss-notices` | lockfile 기준 `THIRD_PARTY_NOTICES.txt` 재생성 |
 
-CI(`.github/workflows/ci.yml`)는 모든 PR에서 타입 검사, 린트, 전체 테스트, 빌드, Workers 번들 dry-run, 릴리스 게이트, Playwright e2e를 실행합니다. 테스트나 개발 서버 실행 전에 `npm run build`를 따로 할 필요는 없습니다(워크스페이스 패키지는 소스에서 바로 해석됨).
+CI(`.github/workflows/ci.yml`)는 모든 PR에서 타입 검사, 린트, 전체 테스트, 빌드, 빌드된 사이트 검사, Workers 번들 dry-run, 릴리스 게이트, Playwright e2e를 실행합니다. 테스트나 개발 서버 실행 전에 `npm run build`를 따로 할 필요는 없습니다(워크스페이스 패키지는 소스에서 바로 해석됨).
 
 ## 8. 로컬 개발 가이드
 
