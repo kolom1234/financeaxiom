@@ -11,17 +11,18 @@
     "test:unit": "vitest run --config vitest.config.ts test/unit",
     "test:integration": "vitest run --config vitest.config.ts test/integration",
     "test:compliance": "vitest run --config vitest.config.ts test/compliance",
+    "test:runtime": "vitest run --config vitest.config.ts test/runtime",
     "test": "vitest run --config vitest.config.ts",
     "test:db": "vitest run --config vitest.config.ts test/db"
   },
   "dependencies": {
     "@ofp/policy": "0.1.0",
     "@ofp/shared": "0.1.0",
-    "pg": "^8.16.3",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260216.0",
-    "wrangler": "^4.175.0"
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "wrangler": "^4.177.0"
   }
 }

@@ -1,102 +1,63 @@
-const crypto = require("crypto");
+/**
+ * Writes THIRD_PARTY_NOTICES.txt: the npm packages that the site and the Worker ship, with their
+ * licenses. It has no versions, so that ordinary updates (Dependabot) do not make it stale; versions
+ * are in package-lock.json. scripts/test/oss-notice-gate.js checks it.
+ */
 const fs = require("fs");
 const path = require("path");
 
-function sha256(input) {
-  return crypto.createHash("sha256").update(input).digest("hex");
+const rootDir = path.resolve(__dirname, "..", "..");
+const noticesPath = path.join(rootDir, "THIRD_PARTY_NOTICES.txt");
+
+/** Every npm package in the lockfile, except the ones of this repository. */
+function installedPackages(lockfile) {
+  return Object.entries(lockfile.packages)
+    .filter(([location, meta]) => location.includes("node_modules/") && !meta.link)
+    .map(([location, meta]) => ({ location, name: location.split("node_modules/").pop(), version: meta.version, license: meta.license || "UNKNOWN" }));
 }
 
-function normalizeLicense(value) {
-  if (typeof value !== "string") {
-    return "UNKNOWN";
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : "UNKNOWN";
-}
-
-function collectLockPackages(lockfile) {
-  if (!lockfile || typeof lockfile !== "object" || !lockfile.packages || typeof lockfile.packages !== "object") {
-    throw new Error("Invalid package-lock.json: expected top-level packages object.");
-  }
-
-  const rows = [];
-  for (const [packagePath, rawMeta] of Object.entries(lockfile.packages)) {
-    if (!packagePath.startsWith("node_modules/")) {
-      continue;
+/** The packages reached from the "dependencies" of this repository's packages, as npm resolves them. */
+function shippedPackages(lockfile) {
+  const all = lockfile.packages;
+  const resolve = (from, name) => {
+    for (let base = from; ; base = base.includes("/") ? base.slice(0, base.lastIndexOf("/")) : "") {
+      const location = `${base ? `${base}/` : ""}node_modules/${name}`;
+      if (all[location]) return all[location].link ? all[location].resolved : location;
+      if (!base) return null;
     }
-
-    const meta = rawMeta && typeof rawMeta === "object" ? rawMeta : {};
-    const name = packagePath.replace(/^node_modules\//, "");
-    const version = typeof meta.version === "string" ? meta.version : "UNKNOWN";
-    const license = normalizeLicense(meta.license);
-    const resolved = typeof meta.resolved === "string" ? meta.resolved : "";
-
-    rows.push({ name, version, license, resolved });
-  }
-
-  rows.sort((left, right) => {
-    const byName = left.name.localeCompare(right.name);
-    if (byName !== 0) {
-      return byName;
+  };
+  const queue = Object.keys(all).filter((location) => !location.includes("node_modules/"));
+  const seen = new Set(queue);
+  for (const location of queue) {
+    for (const name of Object.keys({ ...all[location].dependencies, ...all[location].optionalDependencies })) {
+      const found = resolve(location, name);
+      if (found && !seen.has(found)) {
+        seen.add(found);
+        queue.push(found);
+      }
     }
-    return left.version.localeCompare(right.version);
-  });
-
-  return rows;
-}
-
-function buildThirdPartyNotices(rows, lockfileHash, generatedAtIso) {
-  const lines = [];
-  lines.push("THIRD_PARTY_NOTICES");
-  lines.push("");
-  lines.push(`Generated at (UTC): ${generatedAtIso}`);
-  lines.push("Source lockfile: package-lock.json");
-  lines.push(`Lockfile SHA256: ${lockfileHash}`);
-  lines.push("");
-  lines.push("This file lists third-party npm packages and declared licenses from package-lock metadata.");
-  lines.push("Validate notice/source-offer obligations against your actual distribution model.");
-  lines.push("");
-
-  for (const row of rows) {
-    lines.push(`${row.name}@${row.version}`);
-    lines.push(`  License: ${row.license}`);
-    if (row.resolved) {
-      lines.push(`  Resolved: ${row.resolved}`);
-    }
-    lines.push("");
   }
-
-  return `${lines.join("\n").trimEnd()}\n`;
+  return installedPackages(lockfile).filter((pkg) => seen.has(pkg.location));
 }
 
-function generateThirdPartyNotices({ rootDir, outputPath }) {
-  const lockfilePath = path.join(rootDir, "package-lock.json");
-  const lockfileRaw = fs.readFileSync(lockfilePath, "utf8");
-  const lockfile = JSON.parse(lockfileRaw);
-  const lockfileHash = sha256(lockfileRaw);
-  const rows = collectLockPackages(lockfile);
-  const generatedAtIso = new Date().toISOString();
-  const content = buildThirdPartyNotices(rows, lockfileHash, generatedAtIso);
-
-  fs.writeFileSync(outputPath, content, "utf8");
-  return { outputPath, packageCount: rows.length, lockfileHash };
+function buildNotices(lockfile) {
+  const lines = [...new Set(shippedPackages(lockfile).map((pkg) => `${pkg.name}: ${pkg.license}`))].sort();
+  return [
+    "THIRD_PARTY_NOTICES",
+    "",
+    "Third-party npm packages in the site and the Worker, with the license each one declares.",
+    "Versions: package-lock.json. Written by `npm run gen:oss-notices`.",
+    "",
+    ...lines,
+    ""
+  ].join("\n");
 }
+
+const readLockfile = () => JSON.parse(fs.readFileSync(path.join(rootDir, "package-lock.json"), "utf8"));
 
 if (require.main === module) {
-  const rootDir = path.resolve(__dirname, "..", "..");
-  const outputPath = process.argv[2]
-    ? path.resolve(process.cwd(), process.argv[2])
-    : path.join(rootDir, "THIRD_PARTY_NOTICES.txt");
-
-  const result = generateThirdPartyNotices({ rootDir, outputPath });
-  console.log(
-    `[ok] wrote ${path.relative(rootDir, result.outputPath)} with ${result.packageCount} packages (lockfile sha: ${result.lockfileHash})`
-  );
+  fs.writeFileSync(noticesPath, buildNotices(readLockfile()), "utf8");
+  console.log(`[ok] wrote ${path.relative(rootDir, noticesPath)}`);
 }
 
-module.exports = {
-  buildThirdPartyNotices,
-  collectLockPackages,
-  generateThirdPartyNotices,
-  sha256
-};
+module.exports = { buildNotices, installedPackages, noticesPath, readLockfile, shippedPackages };
