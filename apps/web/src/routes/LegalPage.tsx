@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type JSX } from "react";
 import { getLegal } from "../lib/api";
 import { DisclaimerBlock } from "../components/DisclaimerBlock";
 

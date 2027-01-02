@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { Link } from "react-router-dom";
 import type { IndicatorCard } from "../lib/api";
 import { indicatorDelta } from "../lib/indicatorFormat";

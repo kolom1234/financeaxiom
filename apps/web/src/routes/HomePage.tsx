@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type JSX } from "react";
 import type { CSSProperties, PointerEvent } from "react";
 import { Link } from "react-router-dom";
 import type { FeedItemPayload } from "@ofp/shared";

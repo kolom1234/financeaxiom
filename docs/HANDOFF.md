@@ -1,11 +1,11 @@
 # Open Finance Pulse Handoff
 
-Last updated: 2026-12-31. Section 0 is the current state and how to continue work on a local
+Last updated: 2027-01-02. Section 0 is the current state and how to continue work on a local
 machine. Everything from section 1 on is history (2026-02 and 2026-11) and may be outdated.
 Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident) and
 `docs/DEPLOY_RUNBOOK_2026-12.md` (deploy, backup, rollback).
 
-## 0) Current state (2026-12-31)
+## 0) Current state (2027-01-02)
 
 ### Production map
 
@@ -13,7 +13,7 @@ Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident)
 |---|---|---|
 | DNS | Cloudflare zone `financeaxiom.com` | `financeaxiom.com` and `www` CNAME to `open-finance-pulse.pages.dev`; `api` CNAME to the apex; all proxied |
 | Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `db1aed8e` = `main` `90fedee` (pages for search engines, 2026-12-31); previous `55881e43`, do not roll back past it, see Rollback below; domains `financeaxiom.com`, `www.financeaxiom.com` |
-| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `0ecc81e5` = `main` `bd5bda4` (start of the health watch, 2026-12-31); previous version `f5b9266b`; no rollback past `d0a62bba`, see Rollback below; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
+| API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `ae720ea2` = `main` `1c30b3a` (dependency updates, `pg` 8.23, 2026-12-31); previous version `0ecc81e5`; no rollback past `d0a62bba`, see Rollback below; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
 | Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | The only queues of this project; `ofp-push` / `ofp-push-dlq` were deleted 2026-12-27 |
 | Crons | `*/10` SEC (10 issuers, one job each) and the start of the health watch; `0 */3` macro (BLS, ECB, EIA, FRB, BEA); `30 18` daily database backup | SEC and macro deployed 2026-12-20, backup 2026-12-30 |
 | Backups | R2 bucket `ofp-backups` (private) | One file a day (90 days) and one a month (kept), locked for 30 days; see `docs/BACKUP_RESTORE.md` |
@@ -142,8 +142,8 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
   - Not covered: a source that answers normally but stops publishing new periods.
 - **Dependencies**: Dependabot (`.github/dependabot.yml`) opens pull requests once a month, for
   releases at least 7 days old: one for all minor and patch updates, one per major update, one for
-  the CI actions. Security updates come at once, if they are switched on in the repository settings
-  (Settings > Advanced Security). Nothing is merged or deployed by itself.
+  the CI actions. Security updates come at once; they are switched on in the repository settings
+  (Settings > Advanced Security; on since 2026-12-31). Nothing is merged or deployed by itself.
   - `npm run test:runtime` (part of `npm test`) runs the bundled worker in the Workers runtime with
     the real `pg`; the other suites replace `pg`, so they do not notice a broken driver.
   - The license gate fails when a shipped package is added, removed or changes its license, or when
@@ -152,8 +152,12 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
     later, `@types/node` beyond the Node version of the workflows.
   - `overrides` in `package.json` raises `ws` for `miniflare`, which pins a version with known
     vulnerabilities (local tools only). Remove it once `miniflare` asks for 8.23.4 or later.
-  - Not done: the major updates of React (19), Vite (8) and `@cloudflare/workers-types` (5).
-    Node 22, used by the workflows, gets no fixes after April 2027.
+  - Major updates done 2027-01-02: React 19, Vite 8, Vitest 5, TypeScript 6,
+    `@cloudflare/workers-types` 5. Node 22, used by the workflows, gets no fixes after April 2027.
+  - If the release gate says that `react`, `react-dom` or `vite` is not installed once, take `main`'s
+    `package-lock.json` into the pull request and run `npx npm@11.21.3 install --package-lock-only`
+    and then the same with `dedupe`. Use this npm or a later one for any change of the lockfile:
+    11.7 ignores `overrides` in workspaces and brings the vulnerable `ws` back.
 - **Search engines**: `npm run build` writes one HTML file per page with its own title, description
   and canonical address, plus `sitemap.xml` and `404.html` (`apps/web/scripts/prerender.mjs`). The
   pages are listed in `apps/web/src/lib/siteCatalog.ts`; a new series or company needs an entry

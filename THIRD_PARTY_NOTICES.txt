@@ -4,8 +4,6 @@ Third-party npm packages in the site and the Worker, with the license each one d
 Versions: package-lock.json. Written by `npm run gen:oss-notices`.
 
 cookie: MIT
-js-tokens: MIT
-loose-envify: MIT
 pg-cloudflare: MIT
 pg-connection-string: MIT
 pg-int8: ISC
