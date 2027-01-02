@@ -182,7 +182,7 @@ CI(`.github/workflows/ci.yml`)는 모든 PR에서 타입 검사, 린트, 전체 
 
 ### 8.1 사전 준비
 
-- Node.js 22+
+- Node.js 24+
 - npm 10+
 - Cloudflare Wrangler CLI (`npx wrangler ...`)
 - Supabase 로컬 스택 (전체 로컬 DB 흐름이 필요할 때)

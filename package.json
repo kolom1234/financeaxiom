@@ -29,7 +29,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
     "@playwright/test": "^1.66.1",
-    "@types/node": "^22.20.8",
+    "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "@typescript-eslint/eslint-plugin": "^8.77.0",
     "@typescript-eslint/parser": "^8.77.0",
