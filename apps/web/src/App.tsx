@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type JSX } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import { HomePage } from "./routes/HomePage";
 import { EntityPage } from "./routes/EntityPage";

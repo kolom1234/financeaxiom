@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type JSX } from "react";
 import type { IndicatorCard } from "../lib/api";
 import { indicatorDelta } from "../lib/indicatorFormat";
 

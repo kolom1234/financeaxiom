@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type JSX } from "react";
 import { useParams } from "react-router-dom";
 import type { FeedItemPayload } from "@ofp/shared";
 import { getEntity } from "../lib/api";

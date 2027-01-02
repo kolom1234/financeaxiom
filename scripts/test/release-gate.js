@@ -9,6 +9,7 @@
 const { spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const { installedPackages, readLockfile } = require("../compliance/generate-third-party-notices");
 
 const root = path.resolve(__dirname, "..", "..");
 const read = (relative) => fs.readFileSync(path.join(root, relative), "utf8");
@@ -54,6 +55,14 @@ report(
 // Production seed must not contain sample (fabricated) content.
 const seed = read("supabase/seed.sql");
 report(!/insert into (content_items|series_observations|filings)\b/i.test(seed), "seed.sql contains reference data only (no sample content)");
+
+// Dependabot updates one workspace at a time and can leave the old version next to the new one.
+// Two copies of React break the site; two of Vite build the site with one and test with the other.
+const installed = installedPackages(readLockfile());
+for (const name of ["react", "react-dom", "vite"]) {
+  const versions = installed.filter((pkg) => pkg.name === name).map((pkg) => pkg.version);
+  report(versions.length === 1, `${name} is installed once`, versions.join(" and "));
+}
 
 if (failures > 0) {
   console.error(`Release gate failed (${failures} check(s)).`);
