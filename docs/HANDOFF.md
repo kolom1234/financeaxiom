@@ -43,7 +43,7 @@ stream, the GDELT news index, ads and the consent banner, and the conditional-li
 
 ### Working locally
 
-Prerequisites: Node 22, `npm ci` at the repo root, Docker Desktop running (Supabase CLI dumps and
+Prerequisites: Node 24, `npm ci` at the repo root, Docker Desktop running (Supabase CLI dumps and
 `scripts/db/deploy-db.mjs`; it is not needed for tests), and logins:
 
 ```bash
@@ -153,7 +153,7 @@ such as `ingest_completed`, `queue_job_failed`, `db_unavailable`).
   - `overrides` in `package.json` raises `ws` for `miniflare`, which pins a version with known
     vulnerabilities (local tools only). Remove it once `miniflare` asks for 8.23.4 or later.
   - Major updates done 2027-01-02: React 19, Vite 8, Vitest 5, TypeScript 6,
-    `@cloudflare/workers-types` 5. Node 22, used by the workflows, gets no fixes after April 2027.
+    `@cloudflare/workers-types` 5. The workflows use Node 24, which gets fixes until April 2028.
   - If the release gate says that `react`, `react-dom` or `vite` is not installed once, take `main`'s
     `package-lock.json` into the pull request and run `npx npm@11.21.3 install --package-lock-only`
     and then the same with `dedupe`. Use this npm or a later one for any change of the lockfile:

@@ -182,7 +182,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck, lint, all test suites, build, th
 
 ### 8.1 Prerequisites
 
-- Node.js 22+
+- Node.js 24+
 - npm 10+
 - Cloudflare Wrangler CLI (`npx wrangler ...`)
 - Supabase local stack (optional for full local DB flow)
