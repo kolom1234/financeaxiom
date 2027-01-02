@@ -12,7 +12,7 @@ Full records: `docs/REMEDIATION_2026-11-05.md` (review, fixes, 2026-12 incident)
 | Part | Where | State |
 |---|---|---|
 | DNS | Cloudflare zone `financeaxiom.com` | `financeaxiom.com` and `www` CNAME to `open-finance-pulse.pages.dev`; `api` CNAME to the apex; all proxied |
-| Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `db1aed8e` = `main` `90fedee` (pages for search engines, 2026-12-31); previous `55881e43`, do not roll back past it, see Rollback below; domains `financeaxiom.com`, `www.financeaxiom.com` |
+| Web | Cloudflare Pages `open-finance-pulse` (direct upload, no Git integration, production branch `main`) | Production deployment `01ef997e` = `main` `2005db2` (React 19, Vite 8, 2027-01-02); previous `db1aed8e`; do not roll back past `55881e43`, see Rollback below; domains `financeaxiom.com`, `www.financeaxiom.com` |
 | API | Cloudflare Worker `open-finance-pulse-worker` (`apps/worker/wrangler.toml`) | Version `ae720ea2` = `main` `1c30b3a` (dependency updates, `pg` 8.23, 2026-12-31); previous version `0ecc81e5`; no rollback past `d0a62bba`, see Rollback below; routes `api.financeaxiom.com/*`, `financeaxiom.com/api/*` (dashboard); `workers_dev` and `preview_urls` off |
 | Queues | `ofp-ingest` (batch 1, 5 retries, DLQ `ofp-ingest-dlq`) | The only queues of this project; `ofp-push` / `ofp-push-dlq` were deleted 2026-12-27 |
 | Crons | `*/10` SEC (10 issuers, one job each) and the start of the health watch; `0 */3` macro (BLS, ECB, EIA, FRB, BEA); `30 18` daily database backup | SEC and macro deployed 2026-12-20, backup 2026-12-30 |
