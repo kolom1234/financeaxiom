@@ -27,7 +27,7 @@
     "db:seed": "supabase db push --include-seed"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.17",
+    "@electric-sql/pglite": "^0.6.4",
     "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
